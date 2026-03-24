@@ -1,0 +1,60 @@
+server:
+  port: 8080
+  servlet:
+    context-path: /api
+
+spring:
+  data:
+    mongodb:
+      uri: mongodb://localhost:27017/log_analysis_v2
+      auto-index-creation: true
+  
+  mail:
+    host: smtp.qq.com
+    port: 587
+    username: your-email@qq.com
+    password: your-password
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
+
+  jackson:
+    date-format: yyyy-MM-dd HH:mm:ss
+    time-zone: Asia/Shanghai
+
+# JWT 配置
+jwt:
+  secret: YourSuperSecretKeyForJWTTokenGeneration2024
+  expiration: 86400000  # 24小时
+
+# Flask 分析服务
+analysis:
+  service:
+    url: http://localhost:5000
+
+# DeepSeek AI配置
+deepseek:
+  api:
+    key: sk-8f389a7efa9b4a3f84d247aa48519ac5
+    url: https://api.deepseek.com/v1/chat/completions
+
+# 日志配置
+logging:
+  level:
+    com.bishe.loganalysis: INFO
+    org.springframework.data.mongodb: DEBUG
+  file:
+    name: logs/application.log
+
+# Actuator 配置
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: always

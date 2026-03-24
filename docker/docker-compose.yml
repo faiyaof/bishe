@@ -1,0 +1,76 @@
+version: '3.8'
+
+services:
+  mongodb:
+    image: mongo:7.0
+    container_name: log-analysis-mongo
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongodb_data:/data/db
+    environment:
+      MONGO_INITDB_DATABASE: code_generation_logs
+    networks:
+      - log-network
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: log-analysis-backend
+    ports:
+      - "8080:8080"
+    depends_on:
+      - mongodb
+    environment:
+      SPRING_DATA_MONGODB_URI: mongodb://mongodb:27017/code_generation_logs
+      ANALYSIS_SERVICE_URL: http://analysis:5000
+    networks:
+      - log-network
+
+  analysis:
+    build:
+      context: ./analysis
+      dockerfile: Dockerfile
+    container_name: log-analysis-flask
+    ports:
+      - "5000:5000"
+    depends_on:
+      - mongodb
+    environment:
+      MONGO_URI: mongodb://mongodb:27017
+    networks:
+      - log-network
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: log-analysis-frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+    networks:
+      - log-network
+
+  nginx:
+    image: nginx:alpine
+    container_name: log-analysis-nginx
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - frontend
+      - backend
+      - analysis
+    networks:
+      - log-network
+
+volumes:
+  mongodb_data:
+
+networks:
+  log-network:
+    driver: bridge
