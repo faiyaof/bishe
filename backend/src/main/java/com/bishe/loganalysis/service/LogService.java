@@ -28,6 +28,11 @@ public class LogService {
     private final GenerationLogRepository logRepository;
     private final MongoTemplate mongoTemplate;
     
+    // 保存单条日志
+    public GenerationLog save(GenerationLog log) {
+        return logRepository.save(log);
+    }
+    
     // 批量保存日志
     public int batchSave(List<GenerationLog> logs) {
         List<GenerationLog> saved = logRepository.saveAll(logs);
@@ -67,6 +72,11 @@ public class LogService {
         // 质量标签筛选
         if (request.getQualityLabel() != null && !request.getQualityLabel().isEmpty()) {
             criteriaList.add(Criteria.where("labels.qualityLabel").is(request.getQualityLabel()));
+        }
+        
+        // 数据来源筛选
+        if (request.getSourceType() != null && !request.getSourceType().isEmpty()) {
+            criteriaList.add(Criteria.where("sourceType").is(request.getSourceType()));
         }
         
         // 时间范围
@@ -156,6 +166,34 @@ public class LogService {
         return results.getMappedResults();
     }
     
+    // 按数据来源统计
+    public List<Document> getStatsBySourceType() {
+        Aggregation aggregation = Aggregation.newAggregation(
+            Aggregation.group("sourceType")
+                .count().as("total")
+                .sum(ConditionalOperators.when(ComparisonOperators.valueOf("compile.success").equalToValue(true))
+                    .then(1)
+                    .otherwise(0))
+                .as("success")
+                .avg("generation.latencyMs").as("avgLatency")
+                .avg("generation.tokenOutput").as("avgTokens"),
+            Aggregation.project()
+                .andExpression("_id").as("sourceType")
+                .andExpression("total").as("total")
+                .andExpression("success").as("success")
+                .andExpression("round(success * 100.0 / total, 2)").as("successRate")
+                .andExpression("round(avgLatency, 2)").as("avgLatency")
+                .andExpression("round(avgTokens, 2)").as("avgTokens"),
+            Aggregation.sort(Sort.Direction.DESC, "total")
+        );
+        
+        AggregationResults<Document> results = mongoTemplate.aggregate(
+            aggregation, "logs", Document.class
+        );
+        
+        return results.getMappedResults();
+    }
+    
     // 按复杂度统计
     public List<Document> getStatsByComplexity() {
         Aggregation aggregation = Aggregation.newAggregation(
@@ -228,6 +266,125 @@ public class LogService {
         );
         
         return results.getMappedResults();
+    }
+    
+    // Token消耗分布
+    public List<Document> getTokenDistribution() {
+        Aggregation aggregation = Aggregation.newAggregation(
+            Aggregation.bucket("generation.tokenOutput")
+                .withBoundaries(0, 50, 150, 300, 500, 10000)
+                .withDefaultBucket("other")
+                .andOutputCount().as("count"),
+            Aggregation.project()
+                .andExpression("_id").as("range")
+                .andExpression("count").as("count")
+        );
+        
+        AggregationResults<Document> results = mongoTemplate.aggregate(
+            aggregation, "logs", Document.class
+        );
+        
+        List<Document> mapped = results.getMappedResults();
+        for (Document doc : mapped) {
+            Object range = doc.get("range");
+            if (range instanceof Number) {
+                int val = ((Number) range).intValue();
+                String label = switch (val) {
+                    case 0 -> "<50";
+                    case 50 -> "50-150";
+                    case 150 -> "150-300";
+                    case 300 -> "300-500";
+                    case 500 -> ">500";
+                    default -> "其他";
+                };
+                doc.put("name", label);
+            } else {
+                doc.put("name", "其他");
+            }
+        }
+        
+        return mapped;
+    }
+    
+    // 代码长度与失败率分析
+    public List<Document> getCodeLengthVsFailure() {
+        Aggregation aggregation = Aggregation.newAggregation(
+            Aggregation.bucket("generation.codeLengthLines")
+                .withBoundaries(0, 20, 50, 100, 10000)
+                .withDefaultBucket("other")
+                .andOutputCount().as("total")
+                .andOutput(ConditionalOperators.when(ComparisonOperators.valueOf("compile.success").equalToValue(false))
+                    .then(1)
+                    .otherwise(0))
+                .sum().as("failed"),
+            Aggregation.project()
+                .andExpression("_id").as("range")
+                .andExpression("total").as("total")
+                .andExpression("failed").as("failed")
+                .andExpression("round(failed * 100.0 / total, 2)").as("failureRate")
+        );
+        
+        AggregationResults<Document> results = mongoTemplate.aggregate(
+            aggregation, "logs", Document.class
+        );
+        
+        List<Document> mapped = results.getMappedResults();
+        for (Document doc : mapped) {
+            Object range = doc.get("range");
+            if (range instanceof Number) {
+                int val = ((Number) range).intValue();
+                String label = switch (val) {
+                    case 0 -> "<20行";
+                    case 20 -> "20-50行";
+                    case 50 -> "50-100行";
+                    case 100 -> ">100行";
+                    default -> "其他";
+                };
+                doc.put("name", label);
+            } else {
+                doc.put("name", "其他");
+            }
+        }
+        
+        return mapped;
+    }
+    
+    // 耗时分布分析
+    public List<Document> getLatencyDistribution() {
+        Aggregation aggregation = Aggregation.newAggregation(
+            Aggregation.bucket("generation.latencyMs")
+                .withBoundaries(0, 500, 1000, 2000, 5000, 100000)
+                .withDefaultBucket("other")
+                .andOutputCount().as("count"),
+            Aggregation.project()
+                .andExpression("_id").as("range")
+                .andExpression("count").as("count")
+        );
+        
+        AggregationResults<Document> results = mongoTemplate.aggregate(
+            aggregation, "logs", Document.class
+        );
+        
+        List<Document> mapped = results.getMappedResults();
+        for (Document doc : mapped) {
+            Object range = doc.get("range");
+            if (range instanceof Number) {
+                int val = ((Number) range).intValue();
+                String label = switch (val) {
+                    case 0 -> "<500ms";
+                    case 500 -> "500-1000ms";
+                    case 1000 -> "1-2s";
+                    case 2000 -> "2-5s";
+                    case 5000 -> ">5s";
+                    default -> "其他";
+                };
+                doc.put("name", label);
+            } else {
+                doc.put("name", "其他");
+            }
+        }
+        
+        return mapped;
     }
     
     // 领域-复杂度矩阵

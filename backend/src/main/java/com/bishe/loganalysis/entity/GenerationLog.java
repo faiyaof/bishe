@@ -11,6 +11,7 @@ import org.springframework.data.mongodb.core.mapping.Document;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 @Data
 @Builder
@@ -43,6 +44,18 @@ public class GenerationLog {
     private LabelsInfo labels;
     
     private Boolean testData;
+    
+    @Indexed
+    private String apiKeyId;
+    
+    private String proxyRequestId;
+    
+    @Indexed
+    private String sourceType;
+    
+    private ProxyRequestInfo proxyRequest;
+    
+    private ProxyResponseInfo proxyResponse;
     
     @Data
     @Builder
@@ -142,5 +155,26 @@ public class GenerationLog {
     public static class LabelsInfo {
         private String qualityLabel;
         private String difficultyBucket;
+    }
+    
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class ProxyRequestInfo {
+        private String endpoint;
+        private String method;
+        private Map<String, String> headers;
+        private String body;
+    }
+    
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class ProxyResponseInfo {
+        private Integer statusCode;
+        private Long latencyMs;
+        private String body;
     }
 }

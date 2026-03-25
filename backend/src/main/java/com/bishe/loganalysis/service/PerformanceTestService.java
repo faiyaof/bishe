@@ -211,6 +211,26 @@ public class PerformanceTestService {
     }
 
     /**
+     * 生成指定数量的模拟日志并保存
+     */
+    public Map<String, Object> generateAndSaveLogs(int count) {
+        long startTime = System.currentTimeMillis();
+        
+        List<GenerationLog> logs = generateTestLogs(count);
+        mongoTemplate.insert(logs, GenerationLog.class);
+        
+        long endTime = System.currentTimeMillis();
+        
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("success", true);
+        result.put("generatedCount", count);
+        result.put("timeMs", endTime - startTime);
+        result.put("message", "成功生成 " + count + " 条模拟日志");
+        
+        return result;
+    }
+
+    /**
      * 生成测试日志数据
      */
     private List<GenerationLog> generateTestLogs(int count) {

@@ -60,6 +60,12 @@ const routes = [
     name: 'SystemTest',
     component: () => import('../views/SystemTest.vue'),
     meta: { requiresAuth: true, requiresAdmin: true }
+  },
+  {
+    path: '/collection',
+    name: 'Collection',
+    component: () => import('../views/Collection.vue'),
+    meta: { requiresAuth: true }
   }
 ]
 

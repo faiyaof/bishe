@@ -28,12 +28,14 @@ axios.interceptors.request.use(
 axios.interceptors.response.use(
   response => response,
   error => {
-    if (error.response && error.response.status === 401) {
+    if (error.response && (error.response.status === 401 || error.response.status === 403)) {
       // token过期或无效，清除登录状态
       localStorage.removeItem('token')
       localStorage.removeItem('user')
       localStorage.removeItem('isLoggedIn')
-      router.push('/login')
+      if (router.currentRoute.value.path !== '/login') {
+        router.push('/login')
+      }
     }
     return Promise.reject(error)
   }

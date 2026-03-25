@@ -174,22 +174,17 @@ function renderDomainChart() {
   charts.domain = echarts.init(domainChart.value)
   
   const option = {
-    tooltip: {
-      trigger: 'axis',
-      backgroundColor: '#1e293b',
-      borderColor: '#334155',
-      textStyle: { color: '#f1f5f9' }
-    },
+    tooltip: { trigger: 'axis' },
     grid: { left: '3%', right: '4%', bottom: '3%', containLabel: true },
     xAxis: {
       type: 'category',
       data: domainData.value.map(d => d.domain),
-      axisLabel: { color: '#94a3b8', rotate: 45 },
-      axisLine: { lineStyle: { color: '#334155' } }
+      axisLabel: { color: '#475569', rotate: 45 },
+      axisLine: { lineStyle: { color: '#e2e8f0' } }
     },
     yAxis: [
-      { type: 'value', name: '数量', axisLabel: { color: '#94a3b8' }, splitLine: { lineStyle: { color: '#334155' } } },
-      { type: 'value', name: '成功率(%)', axisLabel: { color: '#94a3b8' }, splitLine: { show: false } }
+      { type: 'value', name: '数量', axisLabel: { color: '#475569' }, splitLine: { lineStyle: { color: '#e2e8f0' } } },
+      { type: 'value', name: '成功率(%)', axisLabel: { color: '#475569' }, splitLine: { show: false } }
     ],
     series: [
       {
@@ -225,14 +220,14 @@ function renderComplexityChart() {
   charts.complexity = echarts.init(complexityChart.value)
   
   const option = {
-    tooltip: { trigger: 'item', backgroundColor: '#1e293b', borderColor: '#334155', textStyle: { color: '#f1f5f9' } },
-    legend: { orient: 'vertical', right: '5%', top: 'center', textStyle: { color: '#94a3b8' } },
+    tooltip: { trigger: 'item' },
+    legend: { orient: 'vertical', right: '5%', top: 'center', textStyle: { color: '#475569' } },
     series: [{
       type: 'pie',
       radius: ['40%', '70%'],
       center: ['40%', '50%'],
-      itemStyle: { borderRadius: 10, borderColor: '#1e293b', borderWidth: 2 },
-      label: { show: true, formatter: '{b}\n{d}%', color: '#f1f5f9' },
+      itemStyle: { borderRadius: 10, borderColor: '#ffffff', borderWidth: 2 },
+      label: { show: true, formatter: '{b}\n{d}%', color: '#0f172a' },
       data: complexityData.value.map((d, i) => ({
         value: d.total,
         name: `复杂度 ${d.complexity}`,
@@ -254,13 +249,13 @@ function renderErrorChart() {
   const colors = ['#ef4444', '#f59e0b', '#6366f1', '#10b981', '#8b5cf6']
   
   const option = {
-    tooltip: { trigger: 'axis', backgroundColor: '#1e293b', borderColor: '#334155', textStyle: { color: '#f1f5f9' } },
+    tooltip: { trigger: 'axis' },
     grid: { left: '3%', right: '4%', bottom: '3%', containLabel: true },
-    xAxis: { type: 'value', axisLabel: { color: '#94a3b8' }, splitLine: { lineStyle: { color: '#334155' } } },
+    xAxis: { type: 'value', axisLabel: { color: '#475569' }, splitLine: { lineStyle: { color: '#e2e8f0' } } },
     yAxis: {
       type: 'category',
       data: errorData.value.map(d => d.errorType),
-      axisLabel: { color: '#94a3b8' }
+      axisLabel: { color: '#475569' }
     },
     series: [{
       type: 'bar',
@@ -268,7 +263,7 @@ function renderErrorChart() {
         value: d.count,
         itemStyle: { color: colors[i % colors.length] }
       })),
-      label: { show: true, position: 'right', color: '#f1f5f9' }
+      label: { show: true, position: 'right', color: '#0f172a' }
     }]
   }
   
@@ -285,17 +280,17 @@ function renderTimeseriesChart() {
   const data = timeseriesData.value.slice(-30)
   
   const option = {
-    tooltip: { trigger: 'axis', backgroundColor: '#1e293b', borderColor: '#334155', textStyle: { color: '#f1f5f9' } },
-    legend: { data: ['总数', '成功数', '成功率'], textStyle: { color: '#94a3b8' }, top: 0 },
+    tooltip: { trigger: 'axis' },
+    legend: { data: ['总数', '成功数', '成功率'], textStyle: { color: '#475569' }, top: 0 },
     grid: { left: '3%', right: '4%', bottom: '3%', containLabel: true },
     xAxis: {
       type: 'category',
       data: data.map(d => d.date),
-      axisLabel: { color: '#94a3b8', rotate: 45 }
+      axisLabel: { color: '#475569', rotate: 45 }
     },
     yAxis: [
-      { type: 'value', name: '数量', axisLabel: { color: '#94a3b8' }, splitLine: { lineStyle: { color: '#334155' } } },
-      { type: 'value', name: '成功率(%)', axisLabel: { color: '#94a3b8' }, splitLine: { show: false } }
+      { type: 'value', name: '数量', axisLabel: { color: '#475569' }, splitLine: { lineStyle: { color: '#e2e8f0' } } },
+      { type: 'value', name: '成功率(%)', axisLabel: { color: '#475569' }, splitLine: { show: false } }
     ],
     series: [
       { name: '总数', type: 'bar', data: data.map(d => d.total), itemStyle: { color: 'rgba(99, 102, 241, 0.6)' } },
@@ -326,23 +321,20 @@ function renderHeatmapChart() {
   const option = {
     tooltip: {
       position: 'top',
-      backgroundColor: '#1e293b',
-      borderColor: '#334155',
-      textStyle: { color: '#f1f5f9' },
       formatter: p => `${domains[p.data[0]]} - 复杂度${complexities[p.data[1]]}<br/>成功率: ${p.data[2]}%`
     },
     grid: { left: '15%', right: '10%', top: '10%', bottom: '15%' },
-    xAxis: { type: 'category', data: domains, axisLabel: { color: '#94a3b8', rotate: 45 } },
-    yAxis: { type: 'category', data: complexities.map(c => `复杂度 ${c}`), axisLabel: { color: '#94a3b8' } },
+    xAxis: { type: 'category', data: domains, axisLabel: { color: '#475569', rotate: 45 } },
+    yAxis: { type: 'category', data: complexities.map(c => `复杂度 ${c}`), axisLabel: { color: '#475569' } },
     visualMap: {
       min: 0, max: 100, calculable: true, orient: 'horizontal', left: 'center', bottom: '0%',
       inRange: { color: ['#ef4444', '#f59e0b', '#10b981'] },
-      textStyle: { color: '#94a3b8' }
+      textStyle: { color: '#475569' }
     },
     series: [{
       type: 'heatmap',
       data: heatmapData,
-      label: { show: true, formatter: p => p.data[2] + '%', color: '#f1f5f9', fontSize: 11 }
+      label: { show: true, formatter: p => p.data[2] + '%', color: '#fff', fontSize: 11 }
     }]
   }
   

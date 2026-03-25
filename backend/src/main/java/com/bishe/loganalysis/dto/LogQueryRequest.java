@@ -18,6 +18,7 @@ public class LogQueryRequest {
     private String errorType;
     private Boolean compileSuccess;
     private String qualityLabel;
+    private String sourceType;
     private LocalDateTime startDate;
     private LocalDateTime endDate;
     private Integer page;

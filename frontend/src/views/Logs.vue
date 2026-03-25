@@ -91,10 +91,10 @@
                 <td>{{ log.generation?.latencyMs }}ms</td>
                 <td>{{ log.generation?.tokenOutput }}</td>
                 <td>
-                  <button class="btn btn-sm btn-outline-primary" @click="showDetail(log)">
+                  <button class="btn btn-sm btn-outline-primary" @click="showDetail(log)" title="查看详情">
                     <i class="bi bi-eye"></i>
                   </button>
-                  <button v-if="isAdmin" class="btn btn-sm btn-outline-danger ms-1" @click="deleteLog(log)">
+                  <button v-if="isAdmin" class="btn btn-sm btn-outline-danger ms-1" @click="deleteLog(log)" title="删除">
                     <i class="bi bi-trash"></i>
                   </button>
                 </td>
@@ -131,7 +131,7 @@
           <div class="modal-body">
             <div class="mb-3">
               <h6>指令信息</h6>
-              <p class="bg-dark p-3 rounded">{{ selectedLog.prompt?.text }}</p>
+              <p class="bg-light p-3 rounded border">{{ selectedLog.prompt?.text }}</p>
               <div class="row">
                 <div class="col-4"><strong>领域:</strong> {{ selectedLog.prompt?.domain }}</div>
                 <div class="col-4"><strong>复杂度:</strong> {{ selectedLog.prompt?.complexity }}</div>
@@ -140,7 +140,7 @@
             </div>
             <div class="mb-3">
               <h6>生成代码</h6>
-              <pre class="bg-dark p-3 rounded text-light" style="max-height: 300px; overflow: auto;">{{ selectedLog.generation?.code }}</pre>
+              <pre class="bg-light p-3 rounded border" style="max-height: 300px; overflow: auto;">{{ selectedLog.generation?.code }}</pre>
             </div>
             <div class="mb-3" v-if="!selectedLog.compile?.success">
               <h6>错误信息</h6>
@@ -165,6 +165,7 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import axios from 'axios'
+import { Modal } from 'bootstrap'
 
 const logs = ref([])
 const page = ref(0)
@@ -251,7 +252,7 @@ function changePage(newPage) {
 
 function showDetail(log) {
   selectedLog.value = log
-  const modal = new bootstrap.Modal(document.getElementById('logDetailModal'))
+  const modal = new Modal(document.getElementById('logDetailModal'))
   modal.show()
 }
 

@@ -148,6 +148,7 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import axios from 'axios'
+import { Modal } from 'bootstrap'
 
 const metrics = ref({})
 const alerts = ref([
@@ -230,6 +231,6 @@ function saveAlert() {
     enabled: true
   })
   newAlert.value = { name: '', metricName: 'success_rate', operator: '<', threshold: 80, notifyEmail: '' }
-  bootstrap.Modal.getInstance(document.getElementById('alertModal')).hide()
+  Modal.getInstance(document.getElementById('alertModal')).hide()
 }
 </script>

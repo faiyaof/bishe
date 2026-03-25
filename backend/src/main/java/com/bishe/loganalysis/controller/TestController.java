@@ -25,6 +25,25 @@ public class TestController {
     // ==================== 性能测试接口 ====================
 
     /**
+     * 生成模拟日志
+     */
+    @PostMapping("/generate-logs")
+    public ResponseEntity<Map<String, Object>> generateLogs(@RequestBody Map<String, Object> request) {
+        int count = request.get("count") != null ?
+            Integer.parseInt(request.get("count").toString()) : 100;
+        
+        if (count < 1 || count > 10000) {
+            return ResponseEntity.badRequest().body(Map.of(
+                "success", false,
+                "message", "日志数量必须在1-10000之间"
+            ));
+        }
+        
+        Map<String, Object> result = performanceTestService.generateAndSaveLogs(count);
+        return ResponseEntity.ok(result);
+    }
+
+    /**
      * 测试日志存储效率
      */
     @PostMapping("/performance/storage")

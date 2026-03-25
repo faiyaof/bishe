@@ -167,6 +167,7 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import axios from 'axios'
+import { Modal } from 'bootstrap'
 
 const users = ref([])
 const invitationCodes = ref([])
@@ -277,7 +278,7 @@ async function generateCode() {
     if (res.data.success) {
       alert(`邀请码生成成功: ${res.data.code}`)
       loadInvitationCodes()
-      bootstrap.Modal.getInstance(document.getElementById('generateCodeModal')).hide()
+      Modal.getInstance(document.getElementById('generateCodeModal')).hide()
     } else {
       alert(res.data.message || '生成失败')
     }

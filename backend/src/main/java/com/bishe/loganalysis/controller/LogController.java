@@ -61,6 +61,24 @@ public class LogController {
         return ResponseEntity.ok(logService.getClarityVsSuccess());
     }
     
+    // Token消耗分布
+    @GetMapping("/statistics/token")
+    public ResponseEntity<List<Document>> getTokenDistribution() {
+        return ResponseEntity.ok(logService.getTokenDistribution());
+    }
+    
+    // 代码长度与失败率分析
+    @GetMapping("/statistics/codelength")
+    public ResponseEntity<List<Document>> getCodeLengthVsFailure() {
+        return ResponseEntity.ok(logService.getCodeLengthVsFailure());
+    }
+    
+    // 耗时分布分析
+    @GetMapping("/statistics/latency")
+    public ResponseEntity<List<Document>> getLatencyDistribution() {
+        return ResponseEntity.ok(logService.getLatencyDistribution());
+    }
+    
     // 领域-复杂度矩阵
     @GetMapping("/statistics/matrix")
     public ResponseEntity<List<Document>> getDomainComplexityMatrix() {
@@ -72,6 +90,12 @@ public class LogController {
     public ResponseEntity<List<Document>> getTimeSeries(
             @RequestParam(defaultValue = "day") String interval) {
         return ResponseEntity.ok(logService.getTimeSeries(interval));
+    }
+    
+    // 按数据来源统计
+    @GetMapping("/statistics/source")
+    public ResponseEntity<List<Document>> getStatsBySourceType() {
+        return ResponseEntity.ok(logService.getStatsBySourceType());
     }
     
     // 获取异常日志
