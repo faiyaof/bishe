@@ -88,13 +88,13 @@ public class TestController {
         Map<String, Object> result = new java.util.LinkedHashMap<>();
 
         // 存储效率测试
-        result.put("storageTest", performanceTestService.testStorageEfficiency(100));
+        result.put("storage", performanceTestService.testStorageEfficiency(100));
 
         // 查询性能测试
-        result.put("queryTest", performanceTestService.testQueryPerformance());
+        result.put("query", performanceTestService.testQueryPerformance());
 
         // 并发性能测试
-        result.put("concurrentTest", performanceTestService.testConcurrentPerformance(10, 50));
+        result.put("concurrent", performanceTestService.testConcurrentPerformance(10, 50));
 
         result.put("testName", "完整性能测试套件");
         result.put("success", true);
@@ -139,13 +139,13 @@ public class TestController {
         Map<String, Object> result = new java.util.LinkedHashMap<>();
 
         // 预测准确性验证
-        result.put("predictionValidation", accuracyValidationService.validatePredictionAccuracy());
+        result.put("prediction", accuracyValidationService.validatePredictionAccuracy());
 
         // 特征重要性验证
-        result.put("featureValidation", accuracyValidationService.validateFeatureImportance());
+        result.put("features", accuracyValidationService.validateFeatureImportance());
 
         // 异常检测验证
-        result.put("anomalyValidation", accuracyValidationService.validateAnomalyDetection());
+        result.put("anomaly", accuracyValidationService.validateAnomalyDetection());
 
         result.put("testName", "完整准确性验证套件");
         result.put("success", true);

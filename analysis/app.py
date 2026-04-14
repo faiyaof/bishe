@@ -3,6 +3,8 @@ Flask 数据分析服务
 提供机器学习分析、特征重要性计算、异常检测等功能
 """
 
+import os
+import joblib
 from flask import Flask, jsonify, request
 from flask_cors import CORS
 import pandas as pd
@@ -10,10 +12,9 @@ import numpy as np
 from sklearn.ensemble import RandomForestClassifier, IsolationForest
 from sklearn.preprocessing import LabelEncoder, StandardScaler
 from sklearn.model_selection import train_test_split
-from sklearn.metrics import accuracy_score, classification_report
+from sklearn.metrics import accuracy_score
 from pymongo import MongoClient
 from bson import ObjectId
-import json
 import logging
 
 app = Flask(__name__)
@@ -25,6 +26,12 @@ logger = logging.getLogger(__name__)
 # MongoDB 连接
 MONGO_URI = "mongodb://localhost:27017"
 DB_NAME = "log_analysis_v2"
+
+# 模型緩存目錄
+MODEL_DIR = os.path.join(os.path.dirname(__file__), "model_cache")
+os.makedirs(MODEL_DIR, exist_ok=True)
+MODEL_PATH = os.path.join(MODEL_DIR, "rf_model.pkl")
+ENCODER_PATH = os.path.join(MODEL_DIR, "le_domain.pkl")
 
 def get_db():
     client = MongoClient(MONGO_URI)
@@ -40,6 +47,55 @@ def convert_objectid(obj):
         return [convert_objectid(i) for i in obj]
     return obj
 
+def train_and_save_model(db):
+    """訓練隨機森林模型並快取 (供預測使用)"""
+    logger.info("開始訓練預測模型...")
+    projection = {
+        "prompt.domain": 1,
+        "prompt.complexity": 1,
+        "prompt.clarityScore": 1,
+        "prompt.lengthChars": 1,
+        "generation.codeLengthLines": 1,
+        "compile.success": 1
+    }
+    # 限制 10000 筆作為訓練資料，避免 OOM
+    logs = list(db.logs.find({}, projection).sort("_id", -1).limit(10000))
+    
+    if len(logs) < 20:
+        raise ValueError("資料量不足，至少需要20條記錄以訓練預測模型")
+        
+    df = pd.DataFrame([
+        {
+            "domain": log.get("prompt", {}).get("domain"),
+            "complexity": log.get("prompt", {}).get("complexity"),
+            "clarity_score": log.get("prompt", {}).get("clarityScore"),
+            "text_length": log.get("prompt", {}).get("lengthChars"),
+            "code_lines": log.get("generation", {}).get("codeLengthLines"),
+            "success": log.get("compile", {}).get("success"),
+        }
+        for log in logs
+    ])
+    
+    df = df.dropna()
+    
+    if len(df) < 20:
+        raise ValueError("有效訓練資料不足")
+        
+    le_domain = LabelEncoder()
+    df["domain_encoded"] = le_domain.fit_transform(df["domain"].fillna("unknown"))
+    
+    feature_columns = ["domain_encoded", "complexity", "clarity_score", "text_length", "code_lines"]
+    X = df[feature_columns].values
+    y = df["success"].astype(int).values
+    
+    model = RandomForestClassifier(n_estimators=100, random_state=42)
+    model.fit(X, y)
+    
+    joblib.dump(model, MODEL_PATH)
+    joblib.dump(le_domain, ENCODER_PATH)
+    logger.info("模型訓練完成並已快取到本地")
+    return model, le_domain
+
 @app.route('/health', methods=['GET'])
 def health_check():
     return jsonify({"status": "healthy", "service": "analysis"})
@@ -49,13 +105,24 @@ def get_feature_importance():
     """获取特征重要性分析"""
     try:
         db = get_db()
-        logs = list(db.logs.find({}))
+        projection = {
+            "prompt.domain": 1,
+            "prompt.complexity": 1,
+            "prompt.clarityScore": 1,
+            "prompt.lengthChars": 1,
+            "generation.codeLengthLines": 1,
+            "generation.tokenInput": 1,
+            "generation.tokenOutput": 1,
+            "generation.latencyMs": 1,
+            "compile.success": 1
+        }
+        logs = list(db.logs.find({}, projection).sort("_id", -1).limit(10000))
         
         if len(logs) < 10:
             return jsonify({
                 "success": False,
                 "message": "数据量不足，至少需要10条记录"
-            })
+            }), 400
         
         # 转换为 DataFrame
         df = pd.DataFrame([
@@ -80,7 +147,7 @@ def get_feature_importance():
             return jsonify({
                 "success": False,
                 "message": "有效数据不足"
-            })
+            }), 400
         
         # 编码分类变量
         le_domain = LabelEncoder()
@@ -164,13 +231,20 @@ def detect_anomalies():
     """异常检测（孤立森林 + 3σ原则）"""
     try:
         db = get_db()
-        logs = list(db.logs.find({}))
+        projection = {
+            "prompt.domain": 1,
+            "prompt.complexity": 1,
+            "generation.latencyMs": 1,
+            "generation.tokenOutput": 1,
+            "compile.success": 1
+        }
+        logs = list(db.logs.find({}, projection).sort("_id", -1).limit(10000))
         
         if len(logs) < 20:
             return jsonify({
                 "success": False,
                 "message": "数据量不足，至少需要20条记录"
-            })
+            }), 400
         
         # 转换为 DataFrame
         df = pd.DataFrame([
@@ -237,10 +311,19 @@ def get_correlations():
     """获取特征相关性分析"""
     try:
         db = get_db()
-        logs = list(db.logs.find({}))
+        projection = {
+            "prompt.complexity": 1,
+            "prompt.clarityScore": 1,
+            "prompt.lengthChars": 1,
+            "generation.codeLengthLines": 1,
+            "generation.tokenOutput": 1,
+            "generation.latencyMs": 1,
+            "compile.success": 1
+        }
+        logs = list(db.logs.find({}, projection).sort("_id", -1).limit(10000))
         
         if len(logs) < 10:
-            return jsonify({"success": False, "message": "数据量不足"})
+            return jsonify({"success": False, "message": "数据量不足"}), 400
         
         # 转换为 DataFrame
         df = pd.DataFrame([
@@ -293,10 +376,14 @@ def analyze_text_features():
     """指令文本特征分析"""
     try:
         db = get_db()
-        logs = list(db.logs.find({}))
+        projection = {
+            "prompt.text": 1,
+            "compile.success": 1
+        }
+        logs = list(db.logs.find({}, projection).sort("_id", -1).limit(10000))
         
         if len(logs) < 10:
-            return jsonify({"success": False, "message": "数据量不足"})
+            return jsonify({"success": False, "message": "数据量不足"}), 400
         
         # 分析指令文本特征
         text_features = []
@@ -320,17 +407,18 @@ def analyze_text_features():
         success_stats = df[df["success"] == True].mean()
         fail_stats = df[df["success"] == False].mean()
         
+        # 安全處理 NaN
         return jsonify({
             "success": True,
             "success_avg": {
-                "length": round(float(success_stats["length"]), 2),
-                "word_count": round(float(success_stats["word_count"]), 2),
-                "has_example_rate": round(float(success_stats["has_example"]) * 100, 2)
+                "length": round(float(success_stats["length"]), 2) if pd.notna(success_stats["length"]) else 0,
+                "word_count": round(float(success_stats["word_count"]), 2) if pd.notna(success_stats["word_count"]) else 0,
+                "has_example_rate": round(float(success_stats["has_example"]) * 100, 2) if pd.notna(success_stats["has_example"]) else 0
             },
             "fail_avg": {
-                "length": round(float(fail_stats["length"]), 2),
-                "word_count": round(float(fail_stats["word_count"]), 2),
-                "has_example_rate": round(float(fail_stats["has_example"]) * 100, 2)
+                "length": round(float(fail_stats["length"]), 2) if pd.notna(fail_stats["length"]) else 0,
+                "word_count": round(float(fail_stats["word_count"]), 2) if pd.notna(fail_stats["word_count"]) else 0,
+                "has_example_rate": round(float(fail_stats["has_example"]) * 100, 2) if pd.notna(fail_stats["has_example"]) else 0
             }
         })
         
@@ -342,47 +430,23 @@ def analyze_text_features():
 def predict_success():
     """预测代码生成成功概率"""
     try:
-        data = request.json
+        data = request.json or {}
         
-        # 获取训练数据
-        db = get_db()
-        logs = list(db.logs.find({}))
-        
-        if len(logs) < 20:
-            return jsonify({"success": False, "message": "训练数据不足"})
-        
-        # 准备训练数据
-        df = pd.DataFrame([
-            {
-                "domain": log.get("prompt", {}).get("domain"),
-                "complexity": log.get("prompt", {}).get("complexity"),
-                "clarity_score": log.get("prompt", {}).get("clarityScore"),
-                "text_length": log.get("prompt", {}).get("lengthChars"),
-                "code_lines": log.get("generation", {}).get("codeLengthLines"),
-                "success": log.get("compile", {}).get("success"),
-            }
-            for log in logs
-        ])
-        
-        df = df.dropna()
-        
-        # 编码
-        le_domain = LabelEncoder()
-        df["domain_encoded"] = le_domain.fit_transform(df["domain"])
-        
-        feature_columns = ["domain_encoded", "complexity", "clarity_score", "text_length", "code_lines"]
-        X = df[feature_columns].values
-        y = df["success"].astype(int).values
-        
-        # 训练模型
-        model = RandomForestClassifier(n_estimators=100, random_state=42)
-        model.fit(X, y)
+        if not os.path.exists(MODEL_PATH) or not os.path.exists(ENCODER_PATH):
+            db = get_db()
+            try:
+                model, le_domain = train_and_save_model(db)
+            except ValueError as ve:
+                return jsonify({"success": False, "message": str(ve)}), 400
+        else:
+            model = joblib.load(MODEL_PATH)
+            le_domain = joblib.load(ENCODER_PATH)
         
         # 预测输入
         input_domain = data.get("domain", "算法")
         try:
             input_domain_encoded = le_domain.transform([input_domain])[0]
-        except:
+        except ValueError:
             input_domain_encoded = 0
         
         input_features = [[

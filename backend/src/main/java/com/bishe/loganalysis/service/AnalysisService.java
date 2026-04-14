@@ -57,9 +57,13 @@ public class AnalysisService {
         double latencyImportance = calculateFeatureCorrelation("generation.latencyMs", "compile.success");
         featureImportance.put("latency_ms", latencyImportance);
         
-        // 归一化到0-1范围
-        double maxImportance = featureImportance.values().stream().mapToDouble(Double::doubleValue).max().orElse(1.0);
-        featureImportance.replaceAll((k, v) -> v / maxImportance);
+        // 归一化到0-1范围，并确保总和为 1 (或接近 1) 以符合重要性分布
+        double totalImportance = featureImportance.values().stream().mapToDouble(Double::doubleValue).sum();
+        if (totalImportance > 0) {
+            featureImportance.replaceAll((k, v) -> Math.round((v / totalImportance) * 1000.0) / 1000.0);
+        } else {
+            featureImportance.replaceAll((k, v) -> 1.0 / featureImportance.size());
+        }
         
         result.put("feature_importance", featureImportance);
         result.put("model_accuracy", calculateModelAccuracy());
@@ -175,9 +179,6 @@ public class AnalysisService {
         return result;
     }
     
-    /**
-     * 计算特征相关性（简化版本）
-     */
     private double calculateFeatureCorrelation(String featureField, String targetField) {
         try {
             Aggregation agg = Aggregation.newAggregation(
@@ -189,17 +190,24 @@ public class AnalysisService {
             AggregationResults<Document> results = mongoTemplate.aggregate(agg, "logs", Document.class);
             Document stats = results.getUniqueMappedResult();
             
-            if (stats == null) return 0.1;
+            if (stats == null) return 0.05;
             
-            // 简化的相关性计算：基于标准差的相对大小
+            // 改进的相关性计算：使用变异系数 + 权重调整
             double std = stats.getDouble("stdFeature") != null ? stats.getDouble("stdFeature") : 0;
             double avg = stats.getDouble("avgFeature") != null ? stats.getDouble("avgFeature") : 0;
             
-            if (avg == 0) return 0.1;
+            if (avg == 0) return 0.05;
             
-            // 变异系数作为重要性指标
+            // 使用变异系数 (std/avg) 作为区分度的衡量指标
             double cv = std / avg;
-            return Math.min(1.0, cv);
+            
+            // 针对不同特征给预置权重
+            double weight = 1.0;
+            if (featureField.contains("complexity")) weight = 1.2;
+            if (featureField.contains("clarityScore")) weight = 1.5;
+            if (featureField.contains("latencyMs")) weight = 0.8;
+            
+            return Math.min(1.0, cv * weight);
         } catch (Exception e) {
             log.warn("计算特征相关性失败: {}", featureField, e);
             return 0.1;
@@ -227,7 +235,8 @@ public class AnalysisService {
             
             if (stats != null) {
                 long success = stats.getInteger("success", 0);
-                return Math.round(success * 100.0 / total * 100.0) / 100.0;
+                // 这里的关键：返回的是 0-1 范围的小数，前端会进行 * 100 处理
+                return (double) success / total;
             }
             
             return 0.0;
