@@ -1,0 +1,275 @@
+# 日志采集与分析落地方案（面向 Python 代码生成）
+
+> 目标：不再“造假图表”，而是从真实调用链采集多维日志，做可解释、可验证、可迭代的分析。
+
+---
+
+## 1. 先回答你最关键的三个问题
+
+### Q1：HuggingFace 只有“提示词+回答”，还能用吗？
+
+可以用，但**只能作为冷启动语料**，不能当生产日志。
+
+- 可用：用于训练 Prompt 复杂度分类器、代码质量打分器、语义标签器；
+- 不可用：无法提供 latency、token、errorCode、重试次数、环境资源、请求链路信息；
+- 结论：HF 数据集是“补充数据”，不是“系统主数据”。
+
+### Q2：日志采集部分到底该怎么做？
+
+核心原则：**从代理层统一采集，强制结构化，异步落库，字段标准化**。
+
+### Q3：分析效果不理想怎么办？
+
+不要先追“高级模型”，先把**标签质量、特征完整性、评估方式**做好。异常检测不要只靠单算法，改为**规则 + 统计 + 机器学习融合**。
+
+---
+
+## 2. 日志采集：你应该这样改
+
+## 2.1 采集入口（必须统一）
+
+你项目里已经有 `/api/proxy/v1/*`，建议所有 Python 代码生成请求都走代理。
+
+**链路：**
+
+`IDE/脚本 -> ProxyForwardController -> ProxyService -> Provider(OpenAI/DeepSeek) -> Mongo`
+
+这样你能拿到完整请求生命周期，而不是只拿 prompt/answer。
+
+## 2.2 先定义“最小可用日志模型”（MVP）
+
+建议每条日志强制包含以下字段：
+
+```json
+{
+  "traceId": "uuid",
+  "requestId": "uuid",
+  "timestamp": "2026-04-20T10:00:00Z",
+  "sourceType": "proxy",
+
+  "taskType": "python_code_generation",
+  "provider": "deepseek",
+  "model": "deepseek-coder",
+
+  "prompt": {
+    "text": "...",
+    "lengthChars": 350,
+    "language": "zh",
+    "domain": "web",
+    "complexity": 3,
+    "hasTestsRequirement": true,
+    "hasPerformanceRequirement": false
+  },
+
+  "generation": {
+    "code": "...",
+    "codeLanguage": "python",
+    "codeLengthLines": 42,
+    "tokenInput": 520,
+    "tokenOutput": 890,
+    "latencyMs": 1850,
+    "finishReason": "stop"
+  },
+
+  "runtime": {
+    "pythonVersion": "3.11",
+    "execTimeout": false,
+    "testPassRate": 0.75,
+    "failedCases": 2
+  },
+
+  "result": {
+    "success": false,
+    "errorType": "SyntaxError",
+    "errorCode": "PY_SYNTAX_001",
+    "rootCause": "missing_colon"
+  }
+}
+```
+
+你现在已有 `GenerationLog` 结构，继续扩展字段即可，不必重构大架构。
+
+## 2.3 采集逻辑（避免污染主链路）
+
+采用“两段式落库”：
+
+1. 请求进入时先写 `request_started` 事件（轻量、异步）；
+2. 响应完成后写 `request_completed`（补 token、latency、状态、错误）。
+
+好处：即使上游超时或中断，也能保留半程证据，便于排障。
+
+## 2.4 你最容易忽略的 5 个字段
+
+1. `providerRequestId`（和上游工单/审计对齐）
+2. `retryCount`（失败后是否重试）
+3. `temperature/top_p/max_tokens`（生成参数）
+4. `promptTemplateVersion`（模板迭代追踪）
+5. `datasetTag`（真实流量/模拟流量/HF回放）
+
+---
+
+## 3. 数据来源策略：别只靠 HF
+
+## 3.1 三源合并策略（推荐）
+
+### A. 真实流量（主）
+
+- 来源：你的代理层；
+- 用途：线上统计、异常检测、A/B 对比；
+- 占比建议：60%-80%。
+
+### B. 合成流量（辅）
+
+- 来源：现有 `data-generator`，但要加“故障注入”和“流量形状”；
+- 用途：压测、极端场景覆盖；
+- 占比建议：15%-30%。
+
+### C. HF 回放数据（补）
+
+- 来源：prompt-response 数据集；
+- 用途：标注器训练、离线对照实验；
+- 占比建议：5%-10%。
+
+## 3.2 HF 数据如何补全多指标
+
+如果只能拿到 prompt+answer，可补“派生特征”：
+
+- prompt 长度/句法复杂度/约束条数；
+- 代码静态质量（flake8/pylint/mypy 统计）；
+- 代码结构复杂度（函数数、圈复杂度、嵌套层级）；
+- 通过 sandbox 执行标准测试集得到 `passRate`。
+
+> 这样你至少能从“2维”扩成“10+维”，但 latency/token 仍需真实采集。
+
+---
+
+## 4. 日志分析：从“看起来好看”到“真的可信”
+
+## 4.1 先做指标体系，不要先做模型
+
+建议分三层指标：
+
+1. **健康层（SRE）**：QPS、错误率、P95 延迟、超时率；
+2. **质量层（生成效果）**：成功率、测试通过率、静态检查通过率；
+3. **效率层（成本）**：每次请求 token 成本、成功样本平均 token、失败样本浪费 token。
+
+前端图表全部基于这三层，不要直接展示“模型输出分数”。
+
+## 4.2 预测任务（你现在该怎么建模）
+
+你的目标是 Python 代码生成质量分析，建议先定两个任务：
+
+### 任务A：成功率预测（二分类）
+
+- 标签：`success`（编译+测试通过）
+- 特征：prompt 特征 + 生成参数 + 模型标识 + 历史稳定性
+- 基线模型：LightGBM / XGBoost（优于“随便随机森林”）
+- 可解释：SHAP
+
+### 任务B：失败原因分类（多分类）
+
+- 标签：`errorType/errorCode`
+- 模型：CatBoost 或 Logistic Regression + 文本向量（TF-IDF/SBERT）
+- 输出：TOP3 根因概率 + 对应修复建议模板
+
+## 4.3 异常检测替代方案（比“老旧 RF”更合适）
+
+你的场景是时间序列 + 多变量日志，推荐：
+
+1. **实时阈值异常**：EWMA + 3σ（低成本，先上线）
+2. **密度异常**：Isolation Forest（保留）或 LOF
+3. **时间序列异常**：
+   - 单指标：STL + ESD / Prophet 残差检测
+   - 多指标：LSTM AutoEncoder 或 Temporal Fusion 变体（后期）
+4. **融合打分**：`score = w1*rule + w2*stat + w3*ml`
+
+> 关键不是“换算法名字”，而是做多策略融合并且可解释。
+
+## 4.4 评估方式（防止再“造假图”）
+
+必须建立离线评估和在线回放：
+
+- 离线：AUC/F1/PR-AUC（分类）、Precision@K（异常）；
+- 在线：过去7天回放，核验告警命中率；
+- 人工抽检：每周随机 100 条异常，计算误报率。
+
+只展示通过评估的模型结果到前端。
+
+---
+
+## 5. 前端可视化改造（确保“图是真的”）
+
+## 5.1 仪表盘最低配置
+
+1. 全局：总请求、成功率、P95、错误率、平均 token 成本
+2. 质量：按 domain/complexity 的成功率热力图
+3. 异常：异常趋势 + 异常样本列表 + 根因分布
+4. 对比：模型版本 A/B 对比（成功率、成本、延迟）
+
+## 5.2 防假数据机制
+
+- 每张图显示：`数据时间窗`、`样本量n`、`计算口径`；
+- 当 `n < 最小阈值` 时显示“样本不足，不展示结论”；
+- 图表接口返回 `requestId`，可回查原始日志。
+
+---
+
+## 6. 只做 Python 代码场景时，如何聚焦
+
+把领域先收敛成 4 类：
+
+1. 算法题实现
+2. Web/API 代码
+3. 数据处理脚本
+4. 测试代码（pytest/unittest）
+
+每类定义统一评测脚本：
+
+- 能否运行；
+- 基础单测通过率；
+- 风格/类型检查（ruff+mypy）；
+- 性能约束（超时/内存阈值）。
+
+这样你的“success”标签才稳定，模型才会准。
+
+---
+
+## 7. 30天执行路线图（务实版）
+
+## 第1周：采集打底
+
+- 统一代理入口；
+- 增加 traceId/requestId/providerRequestId；
+- 规范日志 schema（MVP 字段）；
+- 接入真实 token/latency/errorCode。
+
+## 第2周：质量标签与评测
+
+- 接入 Python sandbox 执行与测试；
+- 生成 `compile_success` + `test_pass_rate` + `static_quality_score`；
+- 改造前端图表口径（显示 n 和时间窗）。
+
+## 第3周：建模与异常检测
+
+- 成功率预测：LightGBM + SHAP；
+- 异常检测：EWMA + IForest 融合；
+- 产出可解释 root-cause 卡片。
+
+## 第4周：回放验证与上线
+
+- 做7天历史回放；
+- 调整阈值控制误报；
+- 发布第一版“可信仪表盘”。
+
+---
+
+## 8. 你可以立刻开始的最小改动（本周）
+
+1. 在代理日志里新增 `traceId/requestId/errorCode/retryCount`；
+2. 修正异常率分母（用真实总样本）；
+3. 把分析接口的错误状态改成 4xx/5xx；
+4. 增加“样本量不足不展示结论”逻辑；
+5. 做一个 `python_task_eval` 脚本产出 `testPassRate`。
+
+这 5 件事做完，你的系统就会从“演示型”迈向“可用型”。
+
