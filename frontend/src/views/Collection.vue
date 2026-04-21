@@ -170,16 +170,24 @@
                   <div class="form-text">建议先少量测试</div>
                 </div>
                 <div class="col-md-4">
-                  <label class="form-label">跳过前 N 条</label>
-                  <input type="number" class="form-control" v-model.number="hfForm.skip" min="0" placeholder="0">
-                  <div class="form-text">续导时填入已导入的数量，避免重复</div>
+                  <label class="form-label">领域 (可选)</label>
+                  <input type="text" class="form-control" v-model="hfForm.domain" placeholder="如: Web开发">
+                  <div class="form-text">留空将自动推断</div>
                 </div>
                 <div class="col-md-4 d-flex align-items-end">
-                  <div class="form-check">
-                    <input class="form-check-input" type="checkbox" v-model="hfForm.clearOld" id="clearOldCheck">
-                    <label class="form-check-label" for="clearOldCheck">
-                      导入前清空旧数据
-                    </label>
+                  <div class="d-flex flex-column gap-2 pb-1">
+                    <div class="form-check form-switch">
+                      <input class="form-check-input" type="checkbox" v-model="hfForm.isSeed" id="seedCheck">
+                      <label class="form-check-label fw-bold text-primary" for="seedCheck">
+                        <i class="bi bi-star-fill me-1"></i> 标记为种子数据
+                      </label>
+                    </div>
+                    <div class="form-check">
+                      <input class="form-check-input" type="checkbox" v-model="hfForm.clearOld" id="clearOldCheck">
+                      <label class="form-check-label" for="clearOldCheck">
+                        导入前清空旧数据
+                      </label>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -449,36 +457,55 @@ const hfForm = ref({
   modelName: 'HuggingFace-Model',
   limit: 1000,
   skip: 0,
-  clearOld: false
+  clearOld: false,
+  isSeed: true, // 默认开启标记为种子
+  domain: ''    // 允许手动覆盖领域
 })
 
 const presetDatasets = [
   {
-    name: 'iamtarun/python_code_instructions_18k_alpaca',
-    label: 'Python Code 18K',
-    desc: 'Python 代码指令数据集',
-    size: '18.6K 条',
-    inputField: 'instruction',
-    outputField: 'output',
-    modelName: 'CodeAlpaca-Python'
+    name: 'ise-uiuc/Magicoder-OSS-Instruct-75K',
+    label: 'Magicoder-OSS (75K)',
+    desc: '基于真实开源项目的指令数据，极其多样化',
+    size: '75K 条',
+    inputField: 'problem',
+    outputField: 'solution',
+    modelName: 'Magicoder-OSS',
+    isSeed: true,
+    domain: '系统工程'
+  },
+  {
+    name: 'm-a-p/Code-Feedback',
+    label: 'Code-Feedback (修复对话)',
+    desc: '包含真实的生成报错与修复反馈过程',
+    size: '150K 条',
+    inputField: 'messages',
+    outputField: 'messages',
+    modelName: 'Feedback-Agent',
+    isSeed: true,
+    domain: 'Web开发'
+  },
+  {
+    name: 'evalplus/humanevalplus',
+    label: 'HumanEvalPlus (高难算法)',
+    desc: 'EvalPlus 官方出品，极高难度的算法任务',
+    size: '164 条',
+    inputField: 'prompt',
+    outputField: 'canonical_solution',
+    modelName: 'EvalPlus-Gold',
+    isSeed: true,
+    domain: '算法'
   },
   {
     name: 'sahil2801/CodeAlpaca-20k',
-    label: 'CodeAlpaca 20K',
-    desc: '通用代码指令数据集',
+    label: 'CodeAlpaca (通用指令)',
+    desc: '经典的通用代码指令微调数据集',
     size: '20K 条',
     inputField: 'instruction',
     outputField: 'output',
-    modelName: 'CodeAlpaca-20K'
-  },
-  {
-    name: 'TokenBender/code_instructions_122k_alpaca_style',
-    label: 'Code Instructions 122K',
-    desc: '大规模代码指令数据集',
-    size: '122K 条',
-    inputField: 'instruction',
-    outputField: 'output',
-    modelName: 'CodeInstructions-122K'
+    modelName: 'CodeAlpaca-20K',
+    isSeed: false,
+    domain: '通用'
   }
 ]
 
@@ -487,6 +514,8 @@ const applyPreset = (preset) => {
   hfForm.value.inputField = preset.inputField
   hfForm.value.outputField = preset.outputField
   hfForm.value.modelName = preset.modelName
+  hfForm.value.isSeed = preset.isSeed || false
+  hfForm.value.domain = preset.domain || ''
 }
 
 const importProgress = ref({
@@ -551,7 +580,9 @@ const importHfDataset = async () => {
       limit: hfForm.value.limit,
       skip: hfForm.value.skip,
       modelName: hfForm.value.modelName,
-      clearOld: hfForm.value.clearOld
+      clearOld: hfForm.value.clearOld,
+      isSeed: hfForm.value.isSeed,
+      domain: hfForm.value.domain
     })
     
     if (res.data.success) {

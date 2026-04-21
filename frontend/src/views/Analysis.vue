@@ -23,16 +23,20 @@
           </div>
           <div class="card-body">
             <div class="mb-3">
-              <label class="form-label text-muted">预测准确率</label>
+              <label class="form-label text-muted">预测准确率 (Accuracy)</label>
               <div class="display-6 text-success">{{ (modelAccuracy * 100).toFixed(1) }}%</div>
             </div>
             <div class="mb-3">
-              <label class="form-label text-muted">算法</label>
-              <div>随机森林 (Random Forest)</div>
+              <label class="form-label text-muted">区分度 (AUC Score)</label>
+              <div class="display-6 text-info">{{ (modelAuc * 100).toFixed(1) }}%</div>
             </div>
             <div class="mb-3">
-              <label class="form-label text-muted">特征数量</label>
-              <div>{{ Object.keys(featureImportance).length }}</div>
+              <label class="form-label text-muted">算法架构</label>
+              <div class="fw-bold text-primary">LightGBM + SHAP Explainer</div>
+            </div>
+            <div class="mb-3">
+              <label class="form-label text-muted">特征空间</label>
+              <div>{{ Object.keys(featureImportance).length }} 维核心特征</div>
             </div>
           </div>
         </div>
@@ -119,7 +123,9 @@ import axios from 'axios'
 
 const featureChart = ref(null)
 const featureImportance = ref({})
+const featureDirection = ref({})
 const modelAccuracy = ref(0)
+const modelAuc = ref(0)
 const insights = ref([])
 const prediction = ref(null)
 
@@ -148,7 +154,9 @@ async function loadFeatureImportance() {
     const res = await axios.get('/api/analysis/feature-importance')
     if (res.data.success) {
       featureImportance.value = res.data.feature_importance
+      featureDirection.value = res.data.feature_direction || {}
       modelAccuracy.value = res.data.model_accuracy
+      modelAuc.value = res.data.model_auc || 0
       insights.value = res.data.insights
       renderFeatureChart()
     }
@@ -172,35 +180,50 @@ function renderFeatureChart() {
       axisPointer: { type: 'shadow' },
       backgroundColor: '#1e293b',
       borderColor: '#334155',
-      textStyle: { color: '#f1f5f9' }
+      textStyle: { color: '#f1f5f9' },
+      formatter: (params) => {
+        const p = params[0];
+        const dir = featureDirection.value[features[p.dataIndex]] === 'positive' ? '正向提升' : '负向抑制';
+        const color = featureDirection.value[features[p.dataIndex]] === 'positive' ? '#14b8a6' : '#f59e0b';
+        return `${p.name}<br/>影响力: <span style="color:${color};font-weight:bold">${(p.value * 100).toFixed(1)}%</span><br/>影响趋势: ${dir}`;
+      }
     },
-    grid: { left: '3%', right: '4%', bottom: '3%', containLabel: true },
+    grid: { left: '3%', right: '10%', bottom: '3%', containLabel: true },
     xAxis: {
       type: 'value',
       max: Math.max(...importance) * 1.2,
-      axisLabel: { color: '#94a3b8', formatter: v => (v * 100).toFixed(1) + '%' }
+      axisLabel: { color: '#94a3b8', formatter: v => (v * 100).toFixed(1) + '%' },
+      splitLine: { lineStyle: { type: 'dashed', color: '#334155' } }
     },
     yAxis: {
       type: 'category',
       data: features.map(f => featureNames[f] || f),
-      axisLabel: { color: '#94a3b8' }
+      axisLabel: { color: '#94a3b8', fontWeight: 'bold' }
     },
     series: [{
       type: 'bar',
-      data: importance.map(v => ({
-        value: v,
-        itemStyle: {
-          color: new echarts.graphic.LinearGradient(0, 0, 1, 0, [
-            { offset: 0, color: '#6366f1' },
-            { offset: 1, color: '#10b981' }
-          ])
-        }
-      })),
+      barWidth: '60%',
+      data: features.map((f, i) => {
+        const val = featureImportance.value[f];
+        const isPos = featureDirection.value[f] === 'positive';
+        return {
+          value: val,
+          itemStyle: {
+            color: isPos 
+              ? new echarts.graphic.LinearGradient(0, 0, 1, 0, [{ offset: 0, color: '#0d9488' }, { offset: 1, color: '#14b8a6' }])
+              : new echarts.graphic.LinearGradient(0, 0, 1, 0, [{ offset: 0, color: '#d97706' }, { offset: 1, color: '#f59e0b' }])
+          }
+        };
+      }),
       label: {
         show: true,
         position: 'right',
-        formatter: p => (p.value * 100).toFixed(1) + '%',
-        color: '#10b981'
+        formatter: p => {
+          const dir = featureDirection.value[features[p.dataIndex]] === 'positive' ? '↑' : '↓';
+          return `${(p.value * 100).toFixed(1)}% ${dir}`;
+        },
+        color: '#f8fafc',
+        fontWeight: 'bold'
       }
     }]
   }
