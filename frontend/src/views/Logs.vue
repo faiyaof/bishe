@@ -87,6 +87,9 @@
                   <span class="badge" :class="log.compile?.success ? 'bg-success' : 'bg-danger'">
                     {{ log.compile?.success ? '成功' : '失败' }}
                   </span>
+                  <span v-if="log.isSeed" class="badge bg-warning text-dark ms-1" title="种子数据">
+                    <i class="bi bi-star-fill"></i> 种子
+                  </span>
                 </td>
                 <td>{{ log.generation?.latencyMs }}ms</td>
                 <td>{{ log.generation?.tokenOutput }}</td>
@@ -126,6 +129,17 @@
         <div class="modal-content" v-if="selectedLog">
           <div class="modal-header">
             <h5 class="modal-title">日志详情</h5>
+            <div class="ms-auto me-2">
+              <button 
+                class="btn btn-sm" 
+                :class="selectedLog.isSeed ? 'btn-warning' : 'btn-outline-warning'"
+                @click="toggleSeed(selectedLog)"
+                :title="selectedLog.isSeed ? '取消种子标记' : '设为种子数据'"
+              >
+                <i class="bi" :class="selectedLog.isSeed ? 'bi-star-fill' : 'bi-star'"></i>
+                {{ selectedLog.isSeed ? '已设为种子' : '设为种子' }}
+              </button>
+            </div>
             <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
           </div>
           <div class="modal-body">
@@ -324,6 +338,22 @@ function applyOptimizedPrompt() {
   // 这里可以触发一个“重新生成”或“调试”任务
   alert('已复制优化后的提示词，可在调试中心尝试重新生成。')
   navigator.clipboard.writeText(optimizationResult.value.optimizedPrompt)
+}
+
+async function toggleSeed(log) {
+  try {
+    const newStatus = !log.isSeed
+    await axios.post(`/api/logs/${log.id}/mark-seed?isSeed=${newStatus}`)
+    log.isSeed = newStatus
+    // 同时更新列表中的状态
+    const index = logs.value.findIndex(l => l.id === log.id)
+    if (index !== -1) {
+      logs.value[index].isSeed = newStatus
+    }
+  } catch (error) {
+    console.error('更新种子状态失败:', error)
+    alert('操作失败')
+  }
 }
 
 function formatDate(dateStr) {

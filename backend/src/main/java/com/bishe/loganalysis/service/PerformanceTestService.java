@@ -211,7 +211,7 @@ public class PerformanceTestService {
     }
 
     /**
-     * 生成指定数量的模拟日志并保存
+     * 生成指定数量的模拟日志并保存 (公开 API)
      */
     public Map<String, Object> generateAndSaveLogs(int count) {
         long startTime = System.currentTimeMillis();
@@ -225,47 +225,171 @@ public class PerformanceTestService {
         result.put("success", true);
         result.put("generatedCount", count);
         result.put("timeMs", endTime - startTime);
-        result.put("message", "成功生成 " + count + " 条模拟日志");
+        result.put("message", "成功基于种子画像生成 " + count + " 条模拟日志");
         
         return result;
     }
 
     /**
-     * 生成测试日志数据
+     * 种子数据特征画像
+     */
+    @lombok.Data
+    @lombok.Builder
+    public static class SeedProfile {
+        private String domain;
+        private long count;
+        private double avgComplexity;
+        private double avgClarity;
+        private double avgLatency;
+        private double avgTokens;
+        private double successRate;
+        private List<String> sampleTexts;
+    }
+
+    private static final String[] PREFIXES = {
+        "请帮我", "我想实现", "如何编写", "协助我构造", "协助我完成", "构造一个", "生成段代码：", "快速开发一个", "写一个常用的", "为我准备一个"
+    };
+    
+    private static final String[] SUFFIXES = {
+        "", "，并进行性能优化", "，包含异常处理", "，要求代码简洁", "，加上详细注释", "，考虑边界情况", "，并解释核心逻辑"
+    };
+
+    /**
+     * 获取种子数据画像 (使用 MongoDB 聚合管道)
+     */
+    private List<SeedProfile> getSeedProfiles() {
+        try {
+            org.springframework.data.mongodb.core.aggregation.Aggregation aggregation = 
+                org.springframework.data.mongodb.core.aggregation.Aggregation.newAggregation(
+                org.springframework.data.mongodb.core.aggregation.Aggregation.match(Criteria.where("isSeed").is(true)),
+                org.springframework.data.mongodb.core.aggregation.Aggregation.group("prompt.domain")
+                    .count().as("count")
+                    .avg("prompt.complexity").as("avgComplexity")
+                    .avg("prompt.clarityScore").as("avgClarity")
+                    .avg("generation.latencyMs").as("avgLatency")
+                    .avg("generation.tokenOutput").as("avgTokens")
+                    .avg(org.springframework.data.mongodb.core.aggregation.ConditionalOperators.when(Criteria.where("compile.success").is(true))
+                        .then(1).otherwise(0)).as("successRate")
+                    .push("prompt.text").as("sampleTexts")
+            );
+
+            org.springframework.data.mongodb.core.aggregation.AggregationResults<org.bson.Document> results = 
+                mongoTemplate.aggregate(aggregation, "logs", org.bson.Document.class);
+            
+            List<SeedProfile> profiles = new ArrayList<>();
+            for (org.bson.Document doc : results.getMappedResults()) {
+                List<String> texts = (List<String>) doc.get("sampleTexts");
+                profiles.add(SeedProfile.builder()
+                    .domain(doc.getString("_id"))
+                    .count(doc.getInteger("count"))
+                    .avgComplexity(doc.getDouble("avgComplexity"))
+                    .avgClarity(doc.getDouble("avgClarity"))
+                    .avgLatency(doc.getDouble("avgLatency"))
+                    .avgTokens(doc.getDouble("avgTokens"))
+                    .successRate(doc.getDouble("successRate"))
+                    .sampleTexts(texts != null ? texts.subList(0, Math.min(texts.size(), 5)) : new ArrayList<>())
+                    .build());
+            }
+            return profiles;
+        } catch (Exception e) {
+            log.warn("无法获取种子画像，将使用默认分布: {}", e.getMessage());
+            return new ArrayList<>();
+        }
+    }
+
+    /**
+     * 生成测试日志数据 (高保真采样版)
      */
     private List<GenerationLog> generateTestLogs(int count) {
+        List<SeedProfile> profiles = getSeedProfiles();
         List<GenerationLog> logs = new ArrayList<>();
-        String[] domains = {"算法", "数据结构", "Web开发", "数据库", "系统设计"};
+        Random random = new Random();
+
+        // 如果没有种子数据，使用默认画像作为 Baseline
+        if (profiles.isEmpty()) {
+            String[] defaultDomains = {"算法", "Web开发", "数据分析", "系统设计", "日常脚本"};
+            for (String d : defaultDomains) {
+                profiles.add(SeedProfile.builder()
+                    .domain(d).count(1).avgComplexity(3.0).avgClarity(0.7)
+                    .avgLatency(1500.0).avgTokens(400.0).successRate(0.8)
+                    .sampleTexts(Arrays.asList("基础任务示例"))
+                    .build());
+            }
+        }
+
+        // 计算总权重用于加权抽样
+        long totalSeedCount = profiles.stream().mapToLong(SeedProfile::getCount).sum();
 
         for (int i = 0; i < count; i++) {
-            GenerationLog log = new GenerationLog();
-            log.setId(UUID.randomUUID().toString());
-            log.setTestData(true);
-            log.setTimestamp(LocalDateTime.now());
+            // 1. 加权选择画像 (Weighted Random)
+            SeedProfile profile = pickProfile(profiles, totalSeedCount, random);
+            
+            GenerationLog logEntry = new GenerationLog();
+            logEntry.setId(UUID.randomUUID().toString());
+            logEntry.setTestData(true);
+            logEntry.setIsSeed(false);
+            logEntry.setTimestamp(LocalDateTime.now().minusHours(random.nextInt(72))); // 分布在过去3天
 
+            // 2. 模拟指令变体
+            String baseText = profile.getSampleTexts().get(random.nextInt(profile.getSampleTexts().size()));
+            String mutatedText = mutateInstruction(baseText, random);
+            
             GenerationLog.PromptInfo prompt = new GenerationLog.PromptInfo();
-            prompt.setText("测试指令 " + i);
-            prompt.setDomain(domains[i % domains.length]);
-            prompt.setComplexity((i % 5) + 1);
-            prompt.setClarityScore(0.5 + (i % 5) * 0.1);
-            prompt.setLengthChars(100 + i);
-            log.setPrompt(prompt);
+            prompt.setText(mutatedText);
+            prompt.setDomain(profile.getDomain());
+            // 数值安全边界: complexity [1, 5]
+            int complexity = (int) Math.round(profile.getAvgComplexity() + random.nextGaussian() * 0.5);
+            prompt.setComplexity(Math.max(1, Math.min(5, complexity)));
+            // 数值安全边界: clarity [0, 1]
+            double clarity = profile.getAvgClarity() + random.nextGaussian() * 0.1;
+            prompt.setClarityScore(Math.max(0.1, Math.min(1.0, clarity)));
+            prompt.setLengthChars(mutatedText.length());
+            logEntry.setPrompt(prompt);
 
+            // 3. 模拟性能指标
             GenerationLog.GenerationInfo generation = new GenerationLog.GenerationInfo();
-            generation.setCodeLengthLines(20 + (i % 30));
-            generation.setTokenInput(500 + i);
-            generation.setTokenOutput(300 + i);
-            generation.setLatencyMs(100L + (i % 500));
-            log.setGeneration(generation);
+            // 数值安全边界: latency > 50ms
+            long latency = (long) (profile.getAvgLatency() + random.nextGaussian() * (profile.getAvgLatency() * 0.2));
+            generation.setLatencyMs(Math.max(50L, latency));
+            // 数值安全边界: tokens > 10
+            int tokens = (int) (profile.getAvgTokens() + random.nextGaussian() * (profile.getAvgTokens() * 0.15));
+            generation.setTokenOutput(Math.max(10, tokens));
+            generation.setTokenInput((int)(tokens * 0.4));
+            generation.setCodeLengthLines(Math.max(5, tokens / 15));
+            logEntry.setGeneration(generation);
 
+            // 4. 模拟成功状态 (基于种子成功率)
             GenerationLog.CompileInfo compile = new GenerationLog.CompileInfo();
-            compile.setSuccess(i % 3 != 0);
-            log.setCompile(compile);
+            boolean success = random.nextDouble() < profile.getSuccessRate();
+            compile.setSuccess(success);
+            if (!success) {
+                compile.setErrorType("SimulatedError");
+                compile.setErrorMessage("模拟生成过程中预定义的异常失败");
+            }
+            logEntry.setCompile(compile);
 
-            logs.add(log);
+            logs.add(logEntry);
         }
 
         return logs;
+    }
+
+    private SeedProfile pickProfile(List<SeedProfile> profiles, long totalWeight, Random random) {
+        long r = (long) (random.nextDouble() * totalWeight);
+        long current = 0;
+        for (SeedProfile p : profiles) {
+            current += p.getCount();
+            if (r <= current) return p;
+        }
+        return profiles.get(0);
+    }
+
+    private String mutateInstruction(String baseText, Random random) {
+        String p = PREFIXES[random.nextInt(PREFIXES.length)];
+        String s = SUFFIXES[random.nextInt(SUFFIXES.length)];
+        // 简单清洗掉原指令中可能存在的固定前缀，避免堆叠
+        String cleanText = baseText.replace("测试指令", "").trim();
+        return p + cleanText + s + " (ID:" + random.nextInt(1000) + ")";
     }
 
     /**

@@ -1,0 +1,62 @@
+1. JSON 强力清洗 (Robust JSON Washing) - 核心亮点
+
+你提出的**“优先找 json 块，失败则截取第一个 { 和最后一个 }”**这个双保险策略，是目前工业界处理 LLM 幻觉最成熟、最抗风险的做法！
+
+因为大模型有时候会：
+
+忘记写 ````json`。
+
+在开头说一句：“好的，这是您需要的 JSON 结构：\n{...}”。
+
+在结尾加上一句：“希望这能帮到您！”
+
+实战代码建议 (Java)：
+在使用正则表达式提取时，很容易因为多行文本（含 \n）匹配失败。对于 fallback 策略，直接使用 indexOf 会比正则更高效且不易出错。建议你的 extractJsonFromContent 方法这样写：
+
+public String extractJsonFromContent(String content) {
+    if (content == null || content.trim().isEmpty()) {
+        return "{}";
+    }
+    
+    String text = content.trim();
+    
+    // 策略 1: 尝试提取 markdown 代码块中的内容
+    if (text.contains("```json")) {
+        int start = text.indexOf("```json") + 7;
+        int end = text.indexOf("```", start);
+        if (end != -1) {
+            return text.substring(start, end).trim();
+        }
+    }
+    
+    // 策略 2: Fallback，直接寻找第一个 '{' 和最后一个 '}'
+    int firstBrace = text.indexOf('{');
+    int lastBrace = text.lastIndexOf('}');
+    if (firstBrace != -1 && lastBrace != -1 && firstBrace <= lastBrace) {
+        return text.substring(firstBrace, lastBrace + 1);
+    }
+    
+    // 策略 3 (可选): 处理返回的是 JSON 数组的情况 [...]
+    int firstBracket = text.indexOf('[');
+    int lastBracket = text.lastIndexOf(']');
+    if (firstBracket != -1 && lastBracket != -1 && firstBracket <= lastBracket) {
+        return text.substring(firstBracket, lastBracket + 1);
+    }
+    
+    // 如果都失败了，原样返回，交由 Jackson 报错并被你的 finally 捕获
+    return text;
+}
+
+
+2. 种子数据管理 (Seed Management) - 架构远见
+
+“手动设为种子 (Mark as Seed)” 简直是解决“冷启动”问题的神来之笔。
+在你刚上线、还没有真实代理流量（Proxy Traffic）进来的时候，你的模拟引擎（Simulation Engine）需要高质量的基准数据。允许管理员在 UI 上手动挑选优质的内部日志作为种子，完美破局。
+
+预防“数据近亲繁殖”的机制：
+你对 Open Question 的回答非常棒。增加“清除所有种子 (Clear All Seeds)”或者在未来加入“仅保留真实流量种子”的开关，证明你已经具备了高级数据治理的思维。
+
+总结
+
+这份计划无需再改，直接开干吧！
+实现这三步之后，你的系统不仅不会再因为格式问题报错崩溃，还能通过 UI 手动捏造完美的测试闭环。

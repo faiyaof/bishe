@@ -168,4 +168,21 @@ public class LogController {
         // TODO: 实现CSV导出
         return ResponseEntity.ok(new byte[0]);
     }
+
+    // 标记为种子数据
+    @PostMapping("/{id}/mark-seed")
+    public ResponseEntity<Map<String, Object>> markAsSeed(
+            @PathVariable String id,
+            @RequestParam boolean isSeed) {
+        logService.markAsSeed(id, isSeed);
+        return ResponseEntity.ok(Map.of("success", true));
+    }
+
+    // 清空种子标记
+    @DeleteMapping("/seeds/clear")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<Map<String, Object>> clearSeeds() {
+        logService.clearSeeds();
+        return ResponseEntity.ok(Map.of("success", true));
+    }
 }

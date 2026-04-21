@@ -2,6 +2,7 @@ package com.bishe.loganalysis.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.*;
@@ -12,6 +13,7 @@ import java.util.*;
 
 @Slf4j
 @Service
+@RequiredArgsConstructor
 public class DeepSeekService {
 
     @Value("${deepseek.api.key:sk-8f389a7efa9b4a3f84d247aa48519ac5}")
@@ -20,13 +22,9 @@ public class DeepSeekService {
     @Value("${deepseek.api.url:https://api.deepseek.com/v1/chat/completions}")
     private String apiUrl;
 
-    private final RestTemplate restTemplate;
-    private final ObjectMapper objectMapper;
-
-    public DeepSeekService() {
-        this.restTemplate = new RestTemplate();
-        this.objectMapper = new ObjectMapper();
-    }
+    private final LogAsyncWriter logAsyncWriter;
+    private final RestTemplate restTemplate = new RestTemplate();
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
     /**
      * 智能分析日志数据
@@ -210,17 +208,27 @@ public class DeepSeekService {
     }
 
     /**
-     * 调用DeepSeek API
+     * 调用DeepSeek API (核心方法，支持是否记录审计日志)
      */
     private Map<String, Object> callDeepSeekApi(String prompt) {
+        return callDeepSeekApi(prompt, true); // 默认开启审计
+    }
+
+    private Map<String, Object> callDeepSeekApi(String prompt, boolean logInternal) {
         Map<String, Object> result = new LinkedHashMap<>();
+        long startTime = System.currentTimeMillis();
+        boolean success = false;
+        String content = null;
+        int promptTokens = 0;
+        int completionTokens = 0;
+        String errorMessage = null;
 
         try {
             // 构建请求体
             Map<String, Object> requestBody = new HashMap<>();
             requestBody.put("model", "deepseek-chat");
             requestBody.put("messages", Arrays.asList(
-                Map.of("role", "system", "content", "你是一个专业的代码生成分析专家，擅长分析测试用例生成数据并提供优化建议。"),
+                Map.of("role", "system", "content", "你是一个专业的代码生成分析专家。你必须且只能返回纯粹的、合法的 JSON 对象。不要使用 markdown 代码块包裹，不要返回任何解释性文字或代码注释。"),
                 Map.of("role", "user", "content", prompt)
             ));
             requestBody.put("temperature", 0.7);
@@ -245,14 +253,22 @@ public class DeepSeekService {
             // 解析响应
             if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
                 JsonNode rootNode = objectMapper.readTree(response.getBody());
-                JsonNode choices = rootNode.path("choices");
+                
+                // 提取 Token 使用情况
+                JsonNode usage = rootNode.path("usage");
+                if (!usage.isMissingNode()) {
+                    promptTokens = usage.path("prompt_tokens").asInt();
+                    completionTokens = usage.path("completion_tokens").asInt();
+                }
 
+                JsonNode choices = rootNode.path("choices");
                 if (choices.isArray() && choices.size() > 0) {
-                    String content = choices.get(0).path("message").path("content").asText();
+                    content = choices.get(0).path("message").path("content").asText();
 
                     result.put("success", true);
                     result.put("content", content);
                     result.put("rawResponse", response.getBody());
+                    success = true;
 
                     // 尝试解析JSON内容
                     try {
@@ -263,38 +279,66 @@ public class DeepSeekService {
                             result.put("parsedContent", objectMapper.convertValue(jsonNode, Map.class));
                         }
                     } catch (Exception e) {
-                        log.warn("无法解析AI返回的JSON内容", e);
+                        log.warn("无法解析AI返回的JSON内容: {}", e.getMessage());
                     }
                 }
             } else {
+                errorMessage = "API调用失败: " + response.getStatusCode();
                 result.put("success", false);
-                result.put("error", "API调用失败: " + response.getStatusCode());
+                result.put("error", errorMessage);
             }
 
         } catch (Exception e) {
-            log.error("DeepSeek API调用失败", e);
+            log.error("DeepSeek API调用失败: {}", e.getMessage());
+            errorMessage = e.getMessage();
             result.put("success", false);
-            result.put("error", e.getMessage());
+            result.put("error", errorMessage);
+        } finally {
+            long latencyMs = System.currentTimeMillis() - startTime;
+            // 只有在非静默模式下才异步记录日志
+            if (logInternal) {
+                logAsyncWriter.saveInternalLog(prompt, content, latencyMs, promptTokens, completionTokens, success, errorMessage);
+            }
         }
 
         return result;
     }
 
     /**
-     * 从内容中提取JSON
+     * 从内容中提取JSON (采用多重清洗策略)
      */
     private String extractJsonFromContent(String content) {
-        if (content == null) return null;
-
-        // 查找JSON块
-        int startIndex = content.indexOf('{');
-        int endIndex = content.lastIndexOf('}');
-
-        if (startIndex != -1 && endIndex != -1 && endIndex > startIndex) {
-            return content.substring(startIndex, endIndex + 1);
+        if (content == null || content.trim().isEmpty()) {
+            return "{}";
         }
 
-        return null;
+        String text = content.trim();
+
+        // 策略 1: 尝试提取 markdown 代码块中的内容 (优先处理 ```json)
+        if (text.contains("```json")) {
+            int start = text.indexOf("```json") + 7;
+            int end = text.indexOf("```", start);
+            if (end != -1) {
+                return text.substring(start, end).trim();
+            }
+        }
+
+        // 策略 2: Fallback，直接寻找第一个 '{' 和最后一个 '}'
+        int firstBrace = text.indexOf('{');
+        int lastBrace = text.lastIndexOf('}');
+        if (firstBrace != -1 && lastBrace != -1 && firstBrace <= lastBrace) {
+            return text.substring(firstBrace, lastBrace + 1);
+        }
+
+        // 策略 3: 处理返回的是 JSON 数组的情况 [...]
+        int firstBracket = text.indexOf('[');
+        int lastBracket = text.lastIndexOf(']');
+        if (firstBracket != -1 && lastBracket != -1 && firstBracket <= lastBracket) {
+            return text.substring(firstBracket, lastBracket + 1);
+        }
+
+        // 如果都失败了，原样返回，交由 Jackson 报错
+        return text;
     }
 
     /**
@@ -304,7 +348,8 @@ public class DeepSeekService {
         Map<String, Object> result = new LinkedHashMap<>();
 
         try {
-            Map<String, Object> testResponse = callDeepSeekApi("请回复'连接成功'");
+            // 健康检查请求使用“静默模式”，不记录审计日志
+            Map<String, Object> testResponse = callDeepSeekApi("请回复'连接成功'", false);
             result.put("connected", Boolean.TRUE.equals(testResponse.get("success")));
             result.put("message", testResponse.get("success") != null ? "API连接正常" : "API连接失败");
             result.put("details", testResponse);

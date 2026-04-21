@@ -248,11 +248,72 @@
           </div>
         </div>
 
-        <!-- AI响应 -->
-        <div class="ai-response" v-if="aiResponse">
-          <h6>AI分析结果</h6>
-          <div class="response-content">
-            <pre>{{ aiResponse }}</pre>
+        <!-- AI分析结果看板 (Premium 视觉重构版) -->
+        <div class="ai-analysis-dashboard" v-if="aiResponse || hasParsedData">
+          <div class="dashboard-header d-flex justify-content-between align-items-center">
+            <span><i class="bi bi-stars text-warning me-2"></i>AI 智能洞察报告</span>
+            <span class="badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25">DeepSeek-V3</span>
+          </div>
+          
+          <div class="dashboard-content">
+            <!-- 核心摘要卡片 -->
+            <div class="insight-card summary-card" v-if="aiParsedResults.summary">
+              <div class="card-tag">核心摘要</div>
+              <p class="mb-0 text-white-50">{{ aiParsedResults.summary }}</p>
+            </div>
+
+            <div class="row">
+              <!-- 关键趋势 -->
+              <div class="col-md-6 mb-3" v-if="aiParsedResults.trends && Object.keys(aiParsedResults.trends).length > 0">
+                <div class="insight-card h-100">
+                  <div class="insight-title"><i class="bi bi-graph-up-arrow me-2 text-info"></i>运行趋势</div>
+                  <ul class="insight-list">
+                    <li v-for="(v, k) in aiParsedResults.trends" :key="k">
+                      <span class="label">{{ formatKey(k) }}:</span> {{ v }}
+                    </li>
+                  </ul>
+                </div>
+              </div>
+
+              <!-- 影响因素 -->
+              <div class="col-md-6 mb-3" v-if="aiParsedResults.factors">
+                <div class="insight-card h-100">
+                  <div class="insight-title"><i class="bi bi-diagram-3 me-2 text-primary"></i>关键因素分析</div>
+                  <div class="factor-group" v-for="(list, type) in aiParsedResults.factors" :key="type">
+                    <span class="badge rounded-pill mb-2" :class="type.includes('primary') ? 'bg-danger bg-opacity-25 text-danger border border-danger border-opacity-25' : 'bg-warning bg-opacity-10 text-warning border border-warning border-opacity-25'">{{ type.includes('primary') ? '主要因素' : '次要因素' }}</span>
+                    <ul class="insight-list mt-1">
+                       <li v-for="item in (Array.isArray(list) ? list : [list])" :key="item">{{ item }}</li>
+                    </ul>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 改进建议与瓶颈 -->
+            <div class="insight-card suggestion-card" v-if="(aiParsedResults.suggestions && aiParsedResults.suggestions.length > 0) || (aiParsedResults.bottlenecks && aiParsedResults.bottlenecks.length > 0)">
+              <div class="insight-title"><i class="bi bi-lightbulb-fill me-2 text-warning"></i>优化路线图</div>
+              
+              <div v-if="aiParsedResults.bottlenecks && aiParsedResults.bottlenecks.length > 0" class="mb-3">
+                <div class="small-label text-danger mb-2">识别到的系统瓶颈：</div>
+                <div class="bottleneck-list">
+                  <div class="bottleneck-item" v-for="b in aiParsedResults.bottlenecks" :key="b">
+                    <i class="bi bi-exclamation-octagon-fill text-danger me-2"></i>{{ b }}
+                  </div>
+                </div>
+              </div>
+
+              <div class="suggestion-tags" v-if="aiParsedResults.suggestions && aiParsedResults.suggestions.length > 0">
+                <div class="s-tag" v-for="s in aiParsedResults.suggestions" :key="s">
+                  <i class="bi bi-check2-circle me-1"></i>{{ s }}
+                </div>
+              </div>
+            </div>
+
+            <!-- 后退兜底: 如果不是JSON格式则直接显示纯文本 (如问答模式) -->
+            <div class="insight-card" v-if="!hasParsedData && aiResponse">
+              <div class="insight-title">AI 回复</div>
+              <p class="raw-text">{{ aiResponse }}</p>
+            </div>
           </div>
         </div>
       </div>
@@ -326,10 +387,42 @@ const operationsPerThread = ref(100)
 const aiStatus = ref(null)
 const aiLoading = ref(false)
 const aiResponse = ref('')
+const aiRawData = ref(null) // 记录完整原始响应以便解析
 const aiQuestion = ref('')
 const showAiChat = ref(false)
 
 const optimizationReport = ref(null)
+
+// 智能解构 AI 返回的业务数据
+const aiParsedResults = computed(() => {
+  if (!aiRawData.value) return {}
+  const data = aiRawData.value.parsedContent || aiRawData.value
+  
+  // 兼容不同接口返回的字段名
+  return {
+    summary: data.summary || data.probability_analysis || data.answer || data.content,
+    trends: data.trends || {},
+    factors: data.factors || data.rootCauses || data.primary_factors,
+    suggestions: data.suggestions || data.preventions || data.improvement_suggestions || data.secondary_factors,
+    bottlenecks: data.bottlenecks || data.risks || data.patterns
+  }
+})
+
+const hasParsedData = computed(() => {
+  const p = aiParsedResults.value
+  // 只要有一个核心业务字段有数，就认为是结构化数据
+  return !!(p.summary && (p.trends || p.factors || p.suggestions || p.bottlenecks))
+})
+
+const formatKey = (key) => {
+  const map = {
+    'success_rate_trend': '成功率趋势',
+    'failure_concentration': '失败分布',
+    'performance_trend': '性能瓶颈',
+    'stability': '系统稳定性'
+  }
+  return map[key] || key
+}
 
 // 计算健康分数
 const healthScore = computed(() => {
@@ -454,6 +547,7 @@ async function checkAiStatus() {
 async function aiAnalyzeLogs() {
   aiLoading.value = true
   aiResponse.value = ''
+  aiRawData.value = null
 
   try {
     // 获取日志摘要
@@ -462,7 +556,8 @@ async function aiAnalyzeLogs() {
     const summary = `共${logs.length}条日志，成功${logs.filter(l => l.compile?.success).length}条`
 
     const res = await axios.post('/api/test/ai/analyze', { logSummary: summary }, { headers: getHeaders() })
-    aiResponse.value = res.data.content || JSON.stringify(res.data.parsedContent || res.data, null, 2)
+    aiRawData.value = res.data
+    aiResponse.value = res.data.content
   } catch (error) {
     aiResponse.value = '分析失败: ' + error.message
   } finally {
@@ -474,6 +569,7 @@ async function aiAnalyzeLogs() {
 async function aiGenerateSuggestions() {
   aiLoading.value = true
   aiResponse.value = ''
+  aiRawData.value = null
 
   try {
     const analysisData = {
@@ -482,7 +578,8 @@ async function aiGenerateSuggestions() {
     }
 
     const res = await axios.post('/api/test/ai/suggestions', analysisData, { headers: getHeaders() })
-    aiResponse.value = res.data.content || JSON.stringify(res.data.parsedContent || res.data, null, 2)
+    aiRawData.value = res.data
+    aiResponse.value = res.data.content
   } catch (error) {
     aiResponse.value = '生成建议失败: ' + error.message
   } finally {
@@ -494,10 +591,12 @@ async function aiGenerateSuggestions() {
 async function aiAnalyzeAnomalies() {
   aiLoading.value = true
   aiResponse.value = ''
+  aiRawData.value = null
 
   try {
     const res = await axios.post('/api/test/ai/anomaly-patterns', { anomalies: [] }, { headers: getHeaders() })
-    aiResponse.value = res.data.content || JSON.stringify(res.data.parsedContent || res.data, null, 2)
+    aiRawData.value = res.data
+    aiResponse.value = res.data.content
   } catch (error) {
     aiResponse.value = '异常分析失败: ' + error.message
   } finally {
@@ -587,129 +686,164 @@ checkAiStatus()
   padding: 0;
 }
 
-.page-header {
-  margin-bottom: 20px;
-}
-
 .page-header h2 {
-  color: #fff;
+  color: #334155;
+  font-weight: 700;
   margin-bottom: 5px;
 }
 
 .page-header p {
-  color: #94a3b8;
+  color: #64748b;
   margin: 0;
 }
 
+/* 恢复上方通用卡片的标准样式 (取消强制变黑) */
+.card {
+  margin-bottom: 1.5rem;
+  border: 1px solid rgba(0, 0, 0, 0.125);
+}
+
+.card-header {
+  font-weight: 600;
+}
+
+/* --- 仅针对 AI 智能分析看板的 Premium UI --- */
+.ai-analysis-dashboard {
+  background: linear-gradient(165deg, #0f172a 0%, #1e293b 100%);
+  border-radius: 16px;
+  border: 1px solid #3b82f666;
+  padding: 24px;
+  margin-top: 10px;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.3);
+  color: #f8fafc;
+}
+
+.dashboard-header {
+  font-size: 1.15rem;
+  font-weight: 700;
+  margin-bottom: 20px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  display: flex;
+  align-items: center;
+}
+
+.insight-card {
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 12px;
+  padding: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  margin-bottom: 16px;
+}
+
+.summary-card {
+  border-left: 4px solid #3b82f6;
+  background: linear-gradient(90deg, rgba(59, 130, 246, 0.15) 0%, rgba(255, 255, 255, 0.02) 100%);
+}
+
+.card-tag {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  color: #60a5fa;
+  font-weight: 800;
+  margin-bottom: 6px;
+}
+
+.insight-title {
+  font-weight: 700;
+  margin-bottom: 12px;
+  color: #cbd5e1;
+  font-size: 0.95rem;
+}
+
+.insight-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.insight-list li {
+  font-size: 0.9rem;
+  margin-bottom: 8px;
+  color: #94a3b8;
+}
+
+.label {
+  color: #3b82f6;
+  font-weight: 600;
+  margin-right: 6px;
+}
+
+.s-tag {
+  background: rgba(16, 185, 129, 0.1);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.2);
+  padding: 6px 12px;
+  border-radius: 10px;
+  font-size: 0.85rem;
+  display: inline-block;
+  margin-right: 8px;
+  margin-bottom: 5px;
+}
+
+.bottleneck-item {
+  color: #f87171;
+  background: rgba(239, 68, 68, 0.1);
+  padding: 6px 12px;
+  border-radius: 8px;
+  font-size: 0.85rem;
+  margin-bottom: 6px;
+}
+
+.raw-text {
+  white-space: pre-wrap;
+  color: #cbd5e1;
+  line-height: 1.6;
+}
+
+/* --- 恢复数值指标的清晰展示 --- */
 .metric {
   text-align: center;
   padding: 10px;
-  background: rgba(255, 255, 255, 0.05);
+  background: #f8fafc;
   border-radius: 8px;
+  border: 1px solid #e2e8f0;
 }
 
 .metric-value {
   font-size: 1.5rem;
-  font-weight: bold;
-  color: #fff;
+  font-weight: 700;
+  color: #1e293b;
 }
 
 .metric-label {
-  font-size: 0.8rem;
-  color: #94a3b8;
-}
-
-.evaluation {
-  padding: 8px 12px;
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.05);
-  font-size: 0.9rem;
+  font-size: 0.75rem;
+  color: #64748b;
 }
 
 .progress-log {
   max-height: 200px;
   overflow-y: auto;
-  background: rgba(0, 0, 0, 0.2);
-  border-radius: 8px;
-  padding: 10px;
-}
-
-.log-entry {
-  padding: 5px 10px;
-  border-radius: 4px;
-  margin-bottom: 5px;
-  display: flex;
-  gap: 10px;
-}
-
-.log-entry.info {
-  background: rgba(59, 130, 246, 0.1);
-  color: #60a5fa;
-}
-
-.log-entry.success {
-  background: rgba(16, 185, 129, 0.1);
+  background: #0f172a;
   color: #34d399;
-}
-
-.log-entry.error {
-  background: rgba(239, 68, 68, 0.1);
-  color: #f87171;
-}
-
-.log-time {
-  color: #64748b;
-  font-size: 0.8rem;
-}
-
-.ai-response {
-  background: rgba(0, 0, 0, 0.2);
   border-radius: 8px;
-  padding: 15px;
-}
-
-.ai-response pre {
-  color: #e2e8f0;
-  white-space: pre-wrap;
-  margin: 0;
-  font-size: 0.9rem;
+  padding: 12px;
+  font-family: monospace;
+  font-size: 0.85rem;
 }
 
 .health-score {
-  font-size: 3rem;
+  font-size: 2.5rem;
   font-weight: bold;
   text-align: center;
-  padding: 20px;
+  padding: 15px;
   border-radius: 50%;
-  width: 120px;
-  height: 120px;
+  width: 100px;
+  height: 100px;
   display: flex;
   align-items: center;
   justify-content: center;
   margin: 0 auto;
-}
-
-.score-excellent {
-  background: linear-gradient(135deg, #10b981, #059669);
   color: #fff;
-}
-
-.score-good {
-  background: linear-gradient(135deg, #3b82f6, #2563eb);
-  color: #fff;
-}
-
-.score-fair {
-  background: linear-gradient(135deg, #f59e0b, #d97706);
-  color: #fff;
-}
-
-.score-poor {
-  background: linear-gradient(135deg, #ef4444, #dc2626);
-  color: #fff;
-}
-
-.suggestion-list .alert {
-  margin-bottom: 10px;
 }
 </style>

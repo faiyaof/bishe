@@ -14,6 +14,7 @@ import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.aggregation.*;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.stereotype.Service;
 import org.bson.Document;
 
@@ -595,5 +596,24 @@ public class LogService {
         metrics.put("totalDocuments", logRepository.count());
         
         return metrics;
+    }
+
+    // 标记日志为种子数据
+    public void markAsSeed(String id, boolean isSeed) {
+        Optional<GenerationLog> logOpt = logRepository.findById(id);
+        if (logOpt.isPresent()) {
+            GenerationLog logEntry = logOpt.get();
+            logEntry.setIsSeed(isSeed);
+            logRepository.save(logEntry);
+            log.info("日志 {} 已标记为种子: {}", id, isSeed);
+        }
+    }
+
+    // 清空所有种子数据 (用于防止数据近亲繁殖或重置系统)
+    public void clearSeeds() {
+        Query query = new Query(Criteria.where("isSeed").is(true));
+        Update update = new Update().set("isSeed", false);
+        mongoTemplate.updateMulti(query, update, GenerationLog.class);
+        log.info("已清空所有种子标记");
     }
 }
