@@ -32,8 +32,13 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             String username = jwtTokenProvider.getUsernameFromToken(token);
             String role = jwtTokenProvider.getRoleFromToken(token);
             
+            // 将角色转换为 Spring Security 的 GrantedAuthority，并补全 ROLE_ 前缀
+            var authorities = Collections.singletonList(
+                new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_" + role)
+            );
+            
             UsernamePasswordAuthenticationToken authentication = 
-                new UsernamePasswordAuthenticationToken(username, null, Collections.emptyList());
+                new UsernamePasswordAuthenticationToken(username, null, authorities);
             
             authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
             

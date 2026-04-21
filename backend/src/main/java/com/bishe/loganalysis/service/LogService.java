@@ -116,6 +116,7 @@ public class LogService {
     public StatisticsResponse getOverallStatistics() {
         long totalCount = logRepository.count();
         long successCount = logRepository.countByCompileSuccess(true);
+        long seedCount = logRepository.countByIsSeed(true); // 新增：统计种子数据量
         Double successRate = totalCount > 0 ? (double) successCount / totalCount * 100 : 0.0;
         
         // 使用聚合管道计算平均值
@@ -136,6 +137,7 @@ public class LogService {
         return StatisticsResponse.builder()
             .totalLogs(totalCount)
             .successCount(successCount)
+            .seedCount(seedCount) // 新增字段
             .successRate(Math.round(successRate * 100.0) / 100.0)
             .avgLatency(avgLatency != null ? Math.round(avgLatency * 100.0) / 100.0 : 0.0)
             .avgTokenOutput(avgTokenOutput != null ? Math.round(avgTokenOutput * 100.0) / 100.0 : 0.0)
@@ -469,7 +471,72 @@ public class LogService {
     public long deleteAllLogs() {
         long count = logRepository.count();
         logRepository.deleteAll();
+        log.info("已清空数据库中所有日志记录，共 {} 条", count);
+        
+        // 可选：通知分析服务重新初始化（如果需要）
+        try {
+            String url = "http://localhost:5000/api/analysis/train"; // 触发重新训练或重置
+            // 这里我们只是异步告知模型已变化，或者直接删除本地模型文件
+            new org.springframework.web.client.RestTemplate().postForObject(url, Map.of("force", true), Map.class);
+        } catch (Exception e) {
+            log.warn("通知分析服务重置失败 (无数据时可能报错，可忽略): {}", e.getMessage());
+        }
+        
         return count;
+    }
+
+    /**
+     * 从 HuggingFace 导入数据集 (转发给 Python 分析服务处理)
+     */
+    public Map<String, Object> importHfDataset(Map<String, Object> request) {
+        try {
+            String url = "http://localhost:5000/api/analysis/import-hf";
+            return new org.springframework.web.client.RestTemplate().postForObject(url, request, Map.class);
+        } catch (Exception e) {
+            log.error("调用 Python 导入服务失败", e);
+            return Map.of("success", false, "message", "无法连接到分析服务: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 获取导入进度
+     */
+    public Map<String, Object> getImportStatus() {
+        try {
+            String url = "http://localhost:5000/api/analysis/import-status";
+            return new org.springframework.web.client.RestTemplate().getForObject(url, Map.class);
+        } catch (Exception e) {
+            return Map.of("running", false, "message", "分析服务未连接");
+        }
+    }
+
+    /**
+     * 处理上传的文件导入
+     */
+    public Map<String, Object> importFile(org.springframework.web.multipart.MultipartFile file, 
+                                        String inputField, String outputField, 
+                                        String modelName, boolean clearOld, int limit) {
+        try {
+            String url = "http://localhost:5000/api/analysis/import-file";
+            org.springframework.util.MultiValueMap<String, Object> body = new org.springframework.util.LinkedMultiValueMap<>();
+            body.add("file", file.getResource());
+            body.add("inputField", inputField);
+            body.add("outputField", outputField);
+            body.add("modelName", modelName);
+            body.add("clearOld", String.valueOf(clearOld));
+            body.add("limit", String.valueOf(limit));
+
+            org.springframework.http.HttpHeaders headers = new org.springframework.http.HttpHeaders();
+            headers.setContentType(org.springframework.http.MediaType.MULTIPART_FORM_DATA);
+
+            org.springframework.http.HttpEntity<org.springframework.util.MultiValueMap<String, Object>> entity = 
+                new org.springframework.http.HttpEntity<>(body, headers);
+
+            return new org.springframework.web.client.RestTemplate().postForObject(url, entity, Map.class);
+        } catch (Exception e) {
+            log.error("转发文件上传请求失败", e);
+            return Map.of("success", false, "message", "文件导入失败: " + e.getMessage());
+        }
     }
     
     // 获取异常日志（使用3σ原则）

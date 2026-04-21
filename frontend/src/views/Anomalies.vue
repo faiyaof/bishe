@@ -16,7 +16,7 @@
           <div class="stat-icon danger">
             <i class="bi bi-graph-up"></i>
           </div>
-          <div class="stat-value">{{ threshold.toFixed(0) }}ms</div>
+          <div class="stat-value">{{ (threshold || 0).toFixed(0) }}ms</div>
           <div class="stat-label">异常阈值 (3σ)</div>
         </div>
       </div>
@@ -55,6 +55,7 @@
                 <th>耗时(ms)</th>
                 <th>Token</th>
                 <th>状态</th>
+                <th>诊断建议</th>
                 <th>检测方式</th>
                 <th>操作</th>
               </tr>
@@ -70,6 +71,9 @@
                   <span class="badge" :class="item.success ? 'bg-success' : 'bg-danger'">
                     {{ item.success ? '成功' : '失败' }}
                   </span>
+                </td>
+                <td>
+                  <span class="badge bg-light text-dark border">{{ item.diagnosis || '分析中...' }}</span>
                 </td>
                 <td>
                   <span class="badge bg-warning me-1" v-if="item.is_isolation_forest">孤立森林</span>
@@ -119,7 +123,12 @@ async function loadAnomalies() {
 }
 
 function viewDetail(item) {
-  alert(`异常详情:\n\n指令: ${item.prompt}\n耗时: ${item.latencyMs}ms\n阈值: ${threshold.value.toFixed(0)}ms`)
+  alert(`异常诊断报告:\n\n` +
+        `指令: ${item.prompt}\n` +
+        `诊断结果: ${item.diagnosis}\n` +
+        `耗时: ${item.latencyMs}ms\n` +
+        `复杂度: ${item.complexity}\n` +
+        `检测阈值: ${(threshold.value || 0).toFixed(0)}ms`);
 }
 
 function exportAnomalies() {

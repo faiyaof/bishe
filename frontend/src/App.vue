@@ -39,8 +39,8 @@
           </li>
           <li class="nav-item">
             <router-link to="/collection" class="nav-link">
-              <i class="bi bi-database-add"></i>
-              <span v-if="!sidebarCollapsed">模拟生成</span>
+              <i class="bi bi-cloud-download"></i>
+              <span v-if="!sidebarCollapsed">数据采集</span>
             </router-link>
           </li>
           

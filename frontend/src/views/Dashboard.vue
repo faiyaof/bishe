@@ -93,7 +93,7 @@
       </div>
     </div>
 
-    <div class="row g-4">
+    <div class="row g-4 mb-4">
       <!-- 领域-复杂度热力图 -->
       <div class="col-md-12">
         <div class="card">
@@ -102,6 +102,44 @@
           </div>
           <div class="card-body">
             <div ref="heatmapChart" style="height: 400px;"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 实时采集流 -->
+    <div class="row g-4">
+      <div class="col-md-12">
+        <div class="card">
+          <div class="card-header d-flex justify-content-between align-items-center">
+            <h5 class="card-title mb-0">实时采集流 (Proxy Captures)</h5>
+            <span class="badge bg-success pulse">
+              <i class="bi bi-broadcast"></i> 实时监听中
+            </span>
+          </div>
+          <div class="card-body p-0">
+            <div class="activity-feed">
+              <div v-for="log in recentLogs" :key="log.id" class="feed-item p-3 border-bottom">
+                <div class="d-flex justify-content-between align-items-start">
+                  <div>
+                    <span class="badge bg-secondary me-2">{{ formatDate(log.timestamp) }}</span>
+                    <span class="badge" :class="log.isSeed ? 'bg-primary' : 'bg-info'">
+                      {{ log.isSeed ? 'SEED (真实)' : 'SIM (模拟)' }}
+                    </span>
+                    <p class="mt-2 mb-0 text-truncate" style="max-width: 800px;">{{ log.prompt?.text }}</p>
+                  </div>
+                  <div class="text-end">
+                    <div :class="log.compile?.success ? 'text-success' : 'text-danger'">
+                      {{ log.compile?.success ? '生成成功' : '生成失败' }}
+                    </div>
+                    <small class="text-muted">{{ log.generation?.latencyMs }}ms</small>
+                  </div>
+                </div>
+              </div>
+              <div v-if="recentLogs.length === 0" class="p-4 text-center text-muted">
+                等待数据接入...
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -121,6 +159,8 @@ const complexityData = ref([])
 const errorData = ref([])
 const timeseriesData = ref([])
 const matrixData = ref([])
+const recentLogs = ref([])
+const refreshInterval = ref(null)
 
 // 图表引用
 const domainChart = ref(null)
@@ -151,10 +191,19 @@ async function loadData() {
     timeseriesData.value = timeseriesRes.data
     matrixData.value = matrixRes.data
     
+    // 获取最近5条日志作为活动流
+    const recentRes = await axios.post('/api/logs/query', { page: 0, size: 5, sortBy: 'timestamp', sortOrder: 'desc' })
+    recentLogs.value = recentRes.data.content
+
     renderCharts()
   } catch (error) {
     console.error('加载数据失败:', error)
   }
+}
+
+function formatDate(dateStr) {
+  if (!dateStr) return '-'
+  return new Date(dateStr).toLocaleTimeString('zh-CN')
 }
 
 // 渲染图表
@@ -349,10 +398,87 @@ function handleResize() {
 onMounted(() => {
   loadData()
   window.addEventListener('resize', handleResize)
+  
+  // 设置自动刷新 (10秒一次)
+  refreshInterval.value = setInterval(() => {
+    loadData()
+  }, 10000)
 })
 
 onUnmounted(() => {
   window.removeEventListener('resize', handleResize)
   Object.values(charts).forEach(chart => chart?.dispose())
+  
+  if (refreshInterval.value) {
+    clearInterval(refreshInterval.value)
+  }
 })
 </script>
+
+<style scoped>
+.chart-container {
+  height: 300px;
+}
+
+.stat-card {
+  background: white;
+  padding: 20px;
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1);
+  transition: transform 0.2s;
+}
+
+.stat-card:hover {
+  transform: translateY(-5px);
+}
+
+.stat-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24px;
+  margin-bottom: 12px;
+}
+
+.stat-icon.primary { background: #e0e7ff; color: #6366f1; }
+.stat-icon.success { background: #d1fae5; color: #10b981; }
+.stat-icon.warning { background: #fef3c7; color: #f59e0b; }
+.stat-icon.danger { background: #fee2e2; color: #ef4444; }
+
+.stat-value {
+  font-size: 24px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.stat-label {
+  font-size: 14px;
+  color: #64748b;
+  margin-top: 4px;
+}
+
+.pulse {
+  display: inline-block;
+  animation: pulse-animation 2s infinite;
+}
+
+@keyframes pulse-animation {
+  0% { opacity: 1; }
+  50% { opacity: 0.5; }
+  100% { opacity: 1; }
+}
+
+.feed-item {
+  transition: background 0.3s;
+}
+
+.feed-item:hover {
+  background: #f8fafc;
+}
+</style>

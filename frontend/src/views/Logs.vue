@@ -137,6 +137,44 @@
                 <div class="col-4"><strong>复杂度:</strong> {{ selectedLog.prompt?.complexity }}</div>
                 <div class="col-4"><strong>清晰度:</strong> {{ (selectedLog.prompt?.clarityScore * 100).toFixed(1) }}%</div>
               </div>
+              <div class="mt-3">
+                <button 
+                  class="btn btn-sm btn-primary" 
+                  @click="optimizePrompt" 
+                  :disabled="optimizing"
+                >
+                  <span v-if="optimizing" class="spinner-border spinner-border-sm me-1"></span>
+                  <i class="bi bi-magic"></i> AI 优化提示词
+                </button>
+              </div>
+
+              <!-- 优化结果展示 -->
+              <div v-if="optimizationResult" class="mt-3 card border-primary bg-primary bg-opacity-10">
+                <div class="card-header bg-primary text-white d-flex justify-content-between align-items-center">
+                  <h6 class="mb-0 small">AI 建议优化方案</h6>
+                  <button class="btn btn-xs btn-light py-0" @click="applyOptimizedPrompt">使用该方案</button>
+                </div>
+                <div class="card-body py-2">
+                  <div class="mb-2">
+                    <label class="small fw-bold text-primary">优化后的提示词：</label>
+                    <div class="bg-white p-2 rounded border small">{{ optimizationResult.optimizedPrompt }}</div>
+                  </div>
+                  <div class="row g-2">
+                    <div class="col-md-6">
+                      <label class="small fw-bold">改进点：</label>
+                      <ul class="small ps-3 mb-0">
+                        <li v-for="imp in optimizationResult.improvements" :key="imp">{{ imp }}</li>
+                      </ul>
+                    </div>
+                    <div class="col-md-6">
+                      <label class="small fw-bold">风险点：</label>
+                      <ul class="small ps-3 mb-0">
+                        <li v-for="risk in optimizationResult.risks" :key="risk">{{ risk }}</li>
+                      </ul>
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
             <div class="mb-3">
               <h6>生成代码</h6>
@@ -174,6 +212,8 @@ const total = ref(0)
 const selectedLog = ref(null)
 const selectedIds = ref([])
 const isAdmin = ref(false)
+const optimizing = ref(false)
+const optimizationResult = ref(null)
 
 const filters = ref({
   keyword: '',
@@ -252,8 +292,38 @@ function changePage(newPage) {
 
 function showDetail(log) {
   selectedLog.value = log
+  optimizationResult.value = null // 重置上一次的结果
   const modal = new Modal(document.getElementById('logDetailModal'))
   modal.show()
+}
+
+async function optimizePrompt() {
+  if (!selectedLog.value?.prompt?.text) return
+  
+  optimizing.value = true
+  try {
+    const res = await axios.post('/api/analysis/optimize-prompt', {
+      prompt: selectedLog.value.prompt.text,
+      context: selectedLog.value.compile?.errorMessage || ''
+    })
+    if (res.data.success) {
+      optimizationResult.value = res.data.parsedContent || { optimizedPrompt: res.data.content }
+    } else {
+      alert('优化失败: ' + res.data.error)
+    }
+  } catch (error) {
+    console.error('优化失败:', error)
+    alert('请求失败')
+  } finally {
+    optimizing.value = false
+  }
+}
+
+function applyOptimizedPrompt() {
+  if (!optimizationResult.value) return
+  // 这里可以触发一个“重新生成”或“调试”任务
+  alert('已复制优化后的提示词，可在调试中心尝试重新生成。')
+  navigator.clipboard.writeText(optimizationResult.value.optimizedPrompt)
 }
 
 function formatDate(dateStr) {

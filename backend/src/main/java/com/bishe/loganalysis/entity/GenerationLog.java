@@ -23,6 +23,13 @@ public class GenerationLog {
     
     @Id
     private String id;
+
+    @Indexed
+    private String traceId;
+
+    private Boolean isSeed;
+
+    private Boolean isSandbox;
     
     @Indexed
     private LocalDateTime timestamp;
@@ -96,6 +103,7 @@ public class GenerationLog {
         private Integer tokenInput;
         private Integer tokenOutput;
         private Long latencyMs;
+        private Long ttftMs;
     }
     
     @Data
@@ -106,6 +114,8 @@ public class GenerationLog {
         private Boolean success;
         private String errorType;
         private String errorMessage;
+        private String errorCode;
+        private String severity;
     }
     
     @Data

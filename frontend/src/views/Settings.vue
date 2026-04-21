@@ -57,25 +57,28 @@
       
       <!-- 数据管理（仅管理员可见） -->
       <div class="col-md-12" v-if="isAdmin">
-        <div class="card">
-          <div class="card-header">
-            <h5 class="card-title">数据管理</h5>
+        <div class="card shadow-sm border-0">
+          <div class="card-header bg-transparent border-bottom">
+            <h5 class="card-title mb-0">数据管理</h5>
           </div>
           <div class="card-body">
             <div class="row g-3">
               <div class="col-md-4">
-                <button class="btn btn-outline-primary w-100" @click="backupData">
-                  <i class="bi bi-cloud-upload"></i> 备份数据
+                <button class="btn btn-outline-primary w-100 py-2" @click="backupData" :disabled="opLoading.backup">
+                  <span v-if="opLoading.backup" class="spinner-border spinner-border-sm me-2"></span>
+                  <i class="bi bi-cloud-upload me-1"></i> 备份数据
                 </button>
               </div>
               <div class="col-md-4">
-                <button class="btn btn-outline-warning w-100" @click="optimizeIndexes">
-                  <i class="bi bi-speedometer2"></i> 优化索引
+                <button class="btn btn-outline-warning w-100 py-2" @click="optimizeIndexes" :disabled="opLoading.optimize">
+                  <span v-if="opLoading.optimize" class="spinner-border spinner-border-sm me-2"></span>
+                  <i class="bi bi-speedometer2 me-1"></i> 优化索引
                 </button>
               </div>
               <div class="col-md-4">
-                <button class="btn btn-outline-danger w-100" @click="clearData">
-                  <i class="bi bi-trash"></i> 清空数据
+                <button class="btn btn-outline-danger w-100 py-2" @click="confirmClear" :disabled="opLoading.clear">
+                  <span v-if="opLoading.clear" class="spinner-border spinner-border-sm me-2"></span>
+                  <i class="bi bi-trash me-1"></i> 清空数据
                 </button>
               </div>
             </div>
@@ -85,16 +88,46 @@
       
       <!-- 普通用户提示 -->
       <div class="col-md-12" v-if="!isAdmin">
-        <div class="card">
-          <div class="card-body text-center text-muted">
-            <i class="bi bi-info-circle display-6"></i>
-            <p class="mt-2">数据管理功能仅限管理员使用</p>
+        <div class="card border-0 bg-light">
+          <div class="card-body text-center py-5 text-muted">
+            <i class="bi bi-shield-lock display-4"></i>
+            <p class="mt-3 fs-5">数据管理功能仅限管理员使用</p>
           </div>
         </div>
       </div>
     </div>
     
-    <!-- 告警配置弹窗（仅管理员可用） -->
+    <!-- 确认清空弹窗 -->
+    <div class="modal fade" id="confirmClearModal" tabindex="-1" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow">
+          <div class="modal-header bg-danger text-white">
+            <h5 class="modal-title"><i class="bi bi-exclamation-triangle me-2"></i>危险操作确认</h5>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+          </div>
+          <div class="modal-body text-center py-4">
+            <p class="fs-5">确定要清空所有数据吗？</p>
+            <p class="text-danger fw-bold">此操作将删除所有日志记录，且不可恢复！</p>
+          </div>
+          <div class="modal-footer border-0">
+            <button type="button" class="btn btn-light px-4" data-bs-dismiss="modal">取消</button>
+            <button type="button" class="btn btn-danger px-4" @click="executeClear">确认清空</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toast 通知 -->
+    <div class="toast-container position-fixed bottom-0 end-0 p-3">
+      <div v-for="t in toasts" :key="t.id" class="toast show border-0 shadow" :class="'bg-' + t.type">
+        <div class="toast-body text-white d-flex justify-content-between align-items-center">
+          <div><i class="bi me-2" :class="t.icon"></i> {{ t.message }}</div>
+          <button type="button" class="btn-close btn-close-white" @click="removeToast(t.id)"></button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 告警配置弹窗... -->
     <div class="modal fade" id="alertModal" tabindex="-1" v-if="isAdmin">
       <div class="modal-dialog">
         <div class="modal-content">
@@ -165,6 +198,19 @@ const newAlert = ref({
 })
 
 const isAdmin = ref(false)
+const opLoading = ref({ backup: false, optimize: false, clear: false })
+const toasts = ref([])
+
+const showToast = (message, type = 'success') => {
+  const id = Date.now()
+  const icon = type === 'success' ? 'bi-check-circle' : (type === 'danger' ? 'bi-exclamation-circle' : 'bi-info-circle')
+  toasts.value.push({ id, message, type, icon })
+  setTimeout(() => removeToast(id), 5000)
+}
+
+const removeToast = (id) => {
+  toasts.value = toasts.value.filter(t => t.id !== id)
+}
 
 const storagePercent = computed(() => {
   if (!metrics.value.dataSize) return 0
@@ -172,7 +218,6 @@ const storagePercent = computed(() => {
 })
 
 onMounted(() => {
-  // 检查是否是管理员
   const userStr = localStorage.getItem('user')
   if (userStr) {
     try {
@@ -205,22 +250,43 @@ function formatSize(bytes) {
   return bytes.toFixed(2) + ' ' + units[i]
 }
 
-function backupData() {
-  alert('备份功能开发中...')
+const backupData = () => {
+  opLoading.value.backup = true
+  setTimeout(() => {
+    showToast('备份功能开发中...', 'info')
+    opLoading.value.backup = false
+  }, 800)
 }
 
-function optimizeIndexes() {
-  alert('索引优化完成')
+const optimizeIndexes = () => {
+  opLoading.value.optimize = true
+  setTimeout(() => {
+    showToast('索引优化完成', 'success')
+    opLoading.value.optimize = false
+  }, 1000)
 }
 
-function clearData() {
-  if (confirm('确定要清空所有数据吗？此操作不可恢复！')) {
-    axios.delete('/api/logs/clear').then(() => {
-      alert('数据已清空')
-      loadMetrics()
-    }).catch(err => {
-      alert('清空数据失败：' + (err.response?.data?.message || err.message))
-    })
+const confirmClear = () => {
+  const modal = new Modal(document.getElementById('confirmClearModal'))
+  modal.show()
+}
+
+const executeClear = async () => {
+  opLoading.value.clear = true
+  // 关闭弹窗
+  const modalEl = document.getElementById('confirmClearModal')
+  const modal = Modal.getInstance(modalEl)
+  if (modal) modal.hide()
+
+  try {
+    const res = await axios.delete('/api/logs/clear')
+    showToast(`成功清空数据！共清理 ${res.data.deleted || 0} 条日志`, 'success')
+    // 延迟一会儿加载，给后端一点缓冲时间
+    setTimeout(loadMetrics, 500)
+  } catch (err) {
+    showToast('清空失败: ' + (err.response?.data?.message || err.message), 'danger')
+  } finally {
+    opLoading.value.clear = false
   }
 }
 
@@ -231,6 +297,33 @@ function saveAlert() {
     enabled: true
   })
   newAlert.value = { name: '', metricName: 'success_rate', operator: '<', threshold: 80, notifyEmail: '' }
-  Modal.getInstance(document.getElementById('alertModal')).hide()
+  const modalEl = document.getElementById('alertModal')
+  const modal = Modal.getInstance(modalEl)
+  if (modal) modal.hide()
 }
 </script>
+
+<style scoped>
+.settings-page {
+  padding: 24px;
+  background-color: #f8f9fa;
+  min-height: 100vh;
+}
+
+.card {
+  border-radius: 12px;
+  transition: transform 0.2s, box-shadow 0.2s;
+}
+
+.toast-container {
+  z-index: 2000;
+}
+
+.toast {
+  min-width: 280px;
+}
+
+.cursor-pointer {
+  cursor: pointer;
+}
+</style>

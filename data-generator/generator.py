@@ -11,6 +11,8 @@ from typing import Dict, List, Tuple
 import json
 from pymongo import MongoClient
 from tqdm import tqdm
+import textstat
+import numpy as np
 
 # MongoDB 配置
 MONGO_URI = "mongodb://localhost:27017"
@@ -147,6 +149,46 @@ class DataGenerator:
         if seed:
             random.seed(seed)
         self.generated_count = 0
+        self.seeds = []
+        self.stats = {
+            "token_latency_ratio": 15.0,  # 默认 15ms / token
+            "success_rates": {1: 0.95, 2: 0.85, 3: 0.70, 4: 0.50, 5: 0.30},
+            "avg_complexity": 3
+        }
+        self._fetch_seeds()
+
+    def _fetch_seeds(self):
+        """从数据库抓取真实种子日志并计算统计分布"""
+        try:
+            client = MongoClient(MONGO_URI)
+            db = client[DB_NAME]
+            # 查找标记为 Seed 的真实日志
+            self.seeds = list(db[COLLECTION_NAME].find({"isSeed": True}))
+            if self.seeds:
+                print(f"检测到 {len(self.seeds)} 条真实种子日志，正在同步特征分布...")
+                
+                # 计算 Token/延迟 比例
+                ratios = []
+                for s in self.seeds:
+                    tokens = s.get("generation", {}).get("tokenOutput", 0)
+                    latency = s.get("generation", {}).get("latencyMs", 0)
+                    if tokens > 0:
+                        ratios.append(latency / tokens)
+                
+                if ratios:
+                    self.stats["token_latency_ratio"] = np.mean(ratios)
+                
+                # 计算各复杂度成功率
+                for level in COMPLEXITY_LEVELS:
+                    level_logs = [s for s in self.seeds if s.get("prompt", {}).get("complexity") == level]
+                    if level_logs:
+                        successes = [s for s in level_logs if s.get("compile", {}).get("success") is True]
+                        self.stats["success_rates"][level] = len(successes) / len(level_logs)
+            else:
+                print("未检测到真实种子日志，将使用预设的统计模型进行模拟。")
+            client.close()
+        except Exception as e:
+            print(f"获取种子日志失败: {e}")
     
     def generate_prompt(self) -> Dict:
         """生成指令信息"""
@@ -165,21 +207,21 @@ class DataGenerator:
         template = random.choice(INSTRUCTION_TEMPLATES[domain])
         text = self._fill_template(template)
         
+        # 语义解析 (De-Faking: 使用真实工具计算)
+        reading_ease = textstat.flesch_reading_ease(text)
+        clarity_score = min(1.0, max(0.0, (reading_ease + 100) / 200.0))
+        
         # 生成约束
         constraints = []
         if random.random() > 0.5:
             constraints.append("时间复杂度O(n)")
-        if random.random() > 0.7:
-            constraints.append("不使用内置函数")
-        if random.random() > 0.6:
-            constraints.append("支持空输入")
         
         return {
             "text": text,
             "language": random.choice(["zh", "en"]),
             "domain": domain,
             "complexity": complexity,
-            "clarityScore": round(clarity, 3),
+            "clarityScore": round(float(clarity_score), 3),
             "lengthChars": len(text),
             "constraints": constraints,
         }
@@ -239,10 +281,14 @@ class DataGenerator:
         token_input = len(prompt["text"].split()) * 2 + random.randint(10, 50)
         token_output = code_lines * random.randint(8, 15)
         
-        # 延迟计算（基于复杂度和代码长度）
-        base_latency = 500 + complexity * 200
-        latency_ms = base_latency + code_lines * random.randint(5, 15) + random.randint(-100, 200)
+        # 延迟计算：基于真实种子的 Token 比例分布
+        ratio = self.stats["token_latency_ratio"]
+        base_latency = token_output * ratio
+        latency_ms = base_latency * random.uniform(0.8, 1.2) + random.randint(-50, 50)
         latency_ms = max(100, latency_ms)
+        
+        # 模拟 TTFT (首字延迟)
+        ttft_ms = latency_ms * random.uniform(0.1, 0.3)
         
         # 生成代码
         code = self._generate_code(prompt["domain"], code_lines)
@@ -253,7 +299,8 @@ class DataGenerator:
             "codeLengthLines": code_lines,
             "tokenInput": token_input,
             "tokenOutput": token_output,
-            "latencyMs": latency_ms,
+            "latencyMs": int(latency_ms),
+            "ttftMs": int(ttft_ms)
         }
     
     def _generate_code(self, domain: str, target_lines: int) -> str:
@@ -282,13 +329,14 @@ class DataGenerator:
     return result"""
     
     def generate_compile_result(self, prompt: Dict, generation: Dict) -> Dict:
-        """生成编译结果"""
+        """生成编译结果：基于种子学习到的成功率矩阵"""
         complexity = prompt["complexity"]
         clarity = prompt["clarityScore"]
         
-        # 根据复杂度和清晰度计算成功概率
-        base_success_rate = 0.9 - (complexity - 1) * 0.1
-        success_rate = base_success_rate * (0.5 + clarity * 0.5)
+        # 基础成功率从种子统计中获得
+        base_rate = self.stats["success_rates"].get(complexity, 0.5)
+        # 修正：清晰度对成功率的微调 (不再是主导因素，而是调节因素)
+        success_rate = base_rate + (clarity - 0.5) * 0.2
         
         if random.random() < success_rate:
             return {

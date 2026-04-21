@@ -15,5 +15,6 @@ public class StatisticsResponse {
     private Double successRate;
     private Double avgLatency;
     private Double avgTokenOutput;
+    private Long seedCount;
     private String topErrorType;
 }

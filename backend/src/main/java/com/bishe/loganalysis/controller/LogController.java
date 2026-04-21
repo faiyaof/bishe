@@ -119,6 +119,33 @@ public class LogController {
         return ResponseEntity.ok(Map.of("imported", count));
     }
     
+    // 从 HuggingFace 导入
+    @PostMapping("/import-hf")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<Map<String, Object>> importHuggingFace(
+            @RequestBody Map<String, Object> request) {
+        return ResponseEntity.ok(logService.importHfDataset(request));
+    }
+    
+    // 查看导入状态
+    @GetMapping("/import-status")
+    public ResponseEntity<Map<String, Object>> getImportStatus() {
+        return ResponseEntity.ok(logService.getImportStatus());
+    }
+    
+    // 上传文件导入
+    @PostMapping("/import-file")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<Map<String, Object>> importFile(
+            @RequestParam("file") MultipartFile file,
+            @RequestParam(defaultValue = "instruction") String inputField,
+            @RequestParam(defaultValue = "output") String outputField,
+            @RequestParam(defaultValue = "Uploaded-Model") String modelName,
+            @RequestParam(defaultValue = "false") boolean clearOld,
+            @RequestParam(defaultValue = "10000") int limit) {
+        return ResponseEntity.ok(logService.importFile(file, inputField, outputField, modelName, clearOld, limit));
+    }
+    
     // 删除日志
     @DeleteMapping("/delete")
     @PreAuthorize("hasRole('ADMIN')")

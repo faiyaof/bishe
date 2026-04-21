@@ -183,6 +183,33 @@ public class DeepSeekService {
     }
 
     /**
+     * 智能提示词优化 (Prompt Optimization)
+     */
+    public Map<String, Object> optimizePrompt(String originalPrompt, String context) {
+        String prompt = String.format("""
+            你是一个提示词工程专家。请优化以下大模型代码生成的提示词(Prompt)，使其更清晰、更结构化，并提高生成代码的质量和编译成功率。
+            
+            原始提示词：
+            %s
+            
+            上下文/失败历史（可选）：
+            %s
+            
+            请提供：
+            1. 优化后的提示词（使用结构化框架，如 Role + Context + Task + Constraints）
+            2. 优化的核心逻辑解释
+            3. 针对该 Prompt 的潜在风险提示
+            
+            请用JSON格式返回，包含：
+            - optimizedPrompt: 优化后的提示词内容
+            - improvements: 优化的重点说明列表
+            - risks: 仍需注意的风险点
+            """, originalPrompt, context != null ? context : "无");
+
+        return callDeepSeekApi(prompt);
+    }
+
+    /**
      * 调用DeepSeek API
      */
     private Map<String, Object> callDeepSeekApi(String prompt) {

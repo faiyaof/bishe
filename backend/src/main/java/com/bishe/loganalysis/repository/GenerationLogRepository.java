@@ -24,4 +24,6 @@ public interface GenerationLogRepository extends MongoRepository<GenerationLog, 
     long countByCompileSuccess(Boolean success);
     
     long countByPromptDomain(String domain);
+
+    long countByIsSeed(Boolean isSeed);
 }

@@ -67,4 +67,23 @@ public class AnalysisController {
             ));
         }
     }
+
+    /**
+     * 智能提示词优化
+     */
+    @PostMapping("/optimize-prompt")
+    public ResponseEntity<Map<String, Object>> optimizePrompt(@RequestBody Map<String, String> request) {
+        try {
+            String prompt = request.get("prompt");
+            String context = request.get("context");
+            Map<String, Object> result = analysisService.optimizePrompt(prompt, context);
+            return ResponseEntity.ok(result);
+        } catch (Exception e) {
+            log.error("提示词优化失败", e);
+            return ResponseEntity.ok(Map.of(
+                "success", false,
+                "message", "提示词优化失败: " + e.getMessage()
+            ));
+        }
+    }
 }

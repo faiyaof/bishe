@@ -6,14 +6,14 @@ server:
 spring:
   data:
     mongodb:
-      uri: mongodb://localhost:27017/log_analysis_v2
+      uri: ${MONGODB_URI:mongodb://localhost:27017/log_analysis_v2}
       auto-index-creation: true
   
   mail:
-    host: smtp.qq.com
-    port: 587
-    username: your-email@qq.com
-    password: your-password
+    host: ${MAIL_HOST:smtp.qq.com}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:2081139949@qq.com}
+    password: ${MAIL_PASSWORD:sqgjaaymcpljcjdb}
     properties:
       mail:
         smtp:
@@ -27,19 +27,19 @@ spring:
 
 # JWT 配置
 jwt:
-  secret: YourSuperSecretKeyForJWTTokenGeneration2024
+  secret: ${JWT_SECRET:YourSuperSecretKeyForJWTTokenGeneration2024}
   expiration: 86400000  # 24小时
 
 # Flask 分析服务
 analysis:
   service:
-    url: http://localhost:5000
+    url: ${ANALYSIS_SERVICE_URL:http://localhost:5000}
 
 # DeepSeek AI配置
 deepseek:
   api:
-    key: sk-8f389a7efa9b4a3f84d247aa48519ac5
-    url: https://api.deepseek.com/v1/chat/completions
+    key: ${DEEPSEEK_API_KEY:sk-8f389a7efa9b4a3f84d247aa48519ac5}
+    url: ${DEEPSEEK_API_URL:https://api.deepseek.com/v1/chat/completions}
 
 # 日志配置
 logging:
