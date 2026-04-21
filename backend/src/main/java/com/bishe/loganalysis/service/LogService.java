@@ -275,8 +275,8 @@ public class LogService {
     public List<Document> getTokenDistribution() {
         Aggregation aggregation = Aggregation.newAggregation(
             Aggregation.bucket("generation.tokenOutput")
-                .withBoundaries(0, 50, 150, 300, 500, 10000)
-                .withDefaultBucket("other")
+                .withBoundaries(0, 1000, 4000, 100000)
+                .withDefaultBucket("其他")
                 .andOutputCount().as("count"),
             Aggregation.project()
                 .andExpression("_id").as("range")
@@ -293,11 +293,9 @@ public class LogService {
             if (range instanceof Number) {
                 int val = ((Number) range).intValue();
                 String label = switch (val) {
-                    case 0 -> "<50";
-                    case 50 -> "50-150";
-                    case 150 -> "150-300";
-                    case 300 -> "300-500";
-                    case 500 -> ">500";
+                    case 0 -> "轻量级任务 (<1k)";
+                    case 1000 -> "中等任务 (1k-4k)";
+                    case 4000 -> "工程级任务 (>4k)";
                     default -> "其他";
                 };
                 doc.put("name", label);

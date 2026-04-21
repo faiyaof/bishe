@@ -276,12 +276,23 @@ function renderComplexityChart() {
       radius: ['40%', '70%'],
       center: ['40%', '50%'],
       itemStyle: { borderRadius: 10, borderColor: '#ffffff', borderWidth: 2 },
-      label: { show: true, formatter: '{b}\n{d}%', color: '#0f172a' },
-      data: complexityData.value.map((d, i) => ({
-        value: d.total,
-        name: `复杂度 ${d.complexity}`,
-        itemStyle: { color: ['#10b981', '#f59e0b', '#ef4444', '#6366f1', '#8b5cf6'][i] }
-      }))
+      label: { 
+        show: true, 
+        formatter: '{b}\n{d}%', 
+        color: '#0f172a',
+        minShowLabelAngle: 0 // 💡 专家修正：强制显示所有标签，杜绝“其他”归并
+      },
+      data: [1, 2, 3, 4, 5].map((level) => {
+        // 💡 专家修正：确保 1-5 级全部展示，即使某项数据为 0
+        const d = complexityData.value.find(item => item.complexity === level) || { total: 0 };
+        return {
+          value: d.total,
+          name: `复杂度 ${level}`,
+          itemStyle: { 
+            color: ['#14b8a6', '#0ea5e9', '#f59e0b', '#ef4444', '#8b5cf6'][level - 1] 
+          }
+        };
+      })
     }]
   }
   
@@ -310,9 +321,15 @@ function renderErrorChart() {
       type: 'bar',
       data: errorData.value.map((d, i) => ({
         value: d.count,
+        // 💡 专家修正：使用取模运算分配颜色，防止颜色用尽后回退到默认绿色
         itemStyle: { color: colors[i % colors.length] }
       })),
-      label: { show: true, position: 'right', color: '#0f172a' }
+      label: { 
+        show: true, 
+        position: 'right', 
+        color: '#0f172a',
+        fontWeight: 'bold'
+      }
     }]
   }
   

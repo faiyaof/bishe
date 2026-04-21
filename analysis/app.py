@@ -241,10 +241,6 @@ def build_log_entry(instruction, output_text, model_name, domain_override=None, 
     tokens_in = int(word_count * 1.3 + (length - word_count * 5) * 0.2)
     tokens_in = max(5, tokens_in)
     
-    output_word_count = len(output_text.split())
-    tokens_out = int(output_word_count * 1.3 + (len(output_text) - output_word_count * 5) * 0.2)
-    tokens_out = max(10, tokens_out)
-
     # 2. 真实清晰度与复杂度评分
     difficult_words = textstat.difficult_words(instruction)
     lexicon_count = max(1, textstat.lexicon_count(instruction))
@@ -252,6 +248,28 @@ def build_log_entry(instruction, output_text, model_name, domain_override=None, 
     
     reading_ease = textstat.flesch_reading_ease(instruction)
     clarity = min(1.0, max(0.1, (reading_ease + 100) / 200.0))
+    
+    # 3. 仿真的 Token 消耗逻辑 (V2.3 职业化升级：对齐阿里云三段式标准)
+    # 基于基础词数 + 复杂度加权 + 随机偏移
+    output_word_count = len(output_text.split())
+    base_out = int(output_word_count * 1.5 + (len(output_text) - output_word_count * 5) * 0.3)
+    
+    # 💡 动态加权：复杂度越高、生成的 Token 呈指数级增长
+    # Lv1-2: ~1.0x | Lv3: ~2.5x | Lv4: ~5.0x | Lv5: ~10.0x
+    complexity_multiplier = 1.0 + (complexity ** 1.8) * 0.5 
+    
+    # 领域权重：系统工程和数据分析通常产出更多代码/注释
+    domain_weights = {"系统工程": 1.5, "数据分析": 1.3, "Web开发": 1.1, "算法": 0.9}
+    d_mult = domain_weights.get(domain_override or "算法", 1.0)
+    
+    tokens_out = int(base_out * complexity_multiplier * d_mult)
+    
+    # 注入微量噪声，确保分布不生硬
+    tokens_out = int(tokens_out * random.uniform(0.8, 1.2))
+    
+    # 强制修正极端值，确保三段式分布均有数据覆盖
+    tokens_out = max(80, tokens_out)
+    if complexity == 5: tokens_out = max(4000, tokens_out) # 强行模拟工程级任务
     
     # 3. 领域推断与偏差处理
     domain = domain_override
@@ -270,38 +288,46 @@ def build_log_entry(instruction, output_text, model_name, domain_override=None, 
             domain = random.choice(["算法", "自动化脚本", "系统工程"])
 
     # 4. 物理真实的耗时模拟 (核心改进)
-    # 基础延迟 300ms + 每个 Token 约 18ms + 随机噪声 (正态分布)
     base_latency = 300
-    per_token_rate = random.uniform(12, 22) # 模拟不同时刻的服务负载
-    noise = np.random.normal(0, 150) # 150ms 的标准差噪声
-    latencyMs = int(base_latency + (tokens_out * per_token_rate) + noise)
-    latencyMs = max(200, latencyMs) # 物理极限最小值
+    per_token_rate = random.uniform(12, 22) 
+    noise_latency = np.random.normal(0, 150) 
+    latencyMs = int(base_latency + (tokens_out * per_token_rate) + noise_latency)
+    latencyMs = max(200, latencyMs) 
 
-    # 4. 统计概率模拟 (High-Fidelity 2.0 版：加强特征相关性，减弱随机噪音)
-    # 基础概率
-    base_prob = 0.65
+    # 4. 统计概率模拟 (V2.2 精准动力学：纠正代码长度悖论)
+    base_prob = 0.72
     
     # 清晰度正相关 (权重 0.4)
     base_prob += (clarity - 0.5) * 0.4
-    # 复杂度负相关 (每级 -0.1，权重 0.3)
-    base_prob -= (complexity - 3) * 0.1
-    # 长度负相关 (每 100 字符 -0.05)
-    base_prob -= (length / 800.0) * 0.1
+    # 复杂度负相关 (每级 -0.12)
+    base_prob -= (complexity - 3) * 0.12
+    # 💡 物理纠偏：逻辑重塑 (改用对数衰减，防止长代码概率崩盘)
+    if length > 100:
+        import math
+        # 即使 length=5000，扣除额也约为 0.25，保证了系统的鲁棒性
+        length_penalty = math.log10(length / 100.0 + 1) * 0.15
+        base_prob -= length_penalty
     
     # 领域偏置 (系统工程稍难)
-    if domain == "系统工程": base_prob -= 0.05
+    if domain == "系统工程": base_prob -= 0.08
     
-    # 💡 调整随机项：将范围从 0.3 缩小到 0.1，使模型更容易捕捉到上述物理规律 (提高 Accuracy)
-    noise = random.uniform(-0.05, 0.05)
-    final_prob = max(0.01, min(0.99, base_prob + noise))
+    noise_prob = random.uniform(-0.03, 0.03)
+    final_prob = max(0.01, min(0.99, base_prob + noise_prob))
     
     is_success = random.random() < final_prob
     error_type = None
     error_msg = None
     
     if not is_success:
-        error_type = random.choice(['SyntaxError', 'RuntimeError', 'LogicError', 'Timeout'])
-        error_msg = f"Execution failed: {error_type}"
+        # 💡 参考推荐论文优化的分类体系：
+        error_type = random.choice([
+            'InstructionViolation', # 指令偏离
+            'APIHallucination',      # API 幻觉
+            'DependencyMissing',     # 依赖缺失
+            'LogicFallacy',          # 逻辑漏洞
+            'RuntimeCrash'           # 运行时崩溃
+        ])
+        error_msg = f"Model execution failed due to {error_type}."
 
     return {
         "timestamp": datetime.datetime.now() - datetime.timedelta(minutes=random.randint(0, 43200)), # 覆盖最近一个月
@@ -477,7 +503,7 @@ def import_file():
             if not instruction and not output_text:
                 continue
 
-            log_entry = build_log_entry(instruction, output_text, model_name, count)
+            log_entry = build_log_entry(instruction, output_text, model_name)
             batch.append(log_entry)
             count += 1
 
@@ -545,11 +571,10 @@ def detect_anomalies():
         if len(df) >= 20:
             features = ["latency_ms", "token_output", "complexity"]
             X = df[features].values
-            from sklearn.preprocessing import StandardScaler
-            scaler = StandardScaler()
-            X_scaled = scaler.fit_transform(X)
+            
+            # 💡 专家微调：孤立森林不依赖特征缩放，直接使用原始数据更能捕捉极端延迟异常
             iso_forest = IsolationForest(contamination=0.1, random_state=42)
-            df["anomaly_score"] = iso_forest.fit_predict(X_scaled)
+            df["anomaly_score"] = iso_forest.fit_predict(X)
             df["is_isolation_forest"] = df["anomaly_score"] == -1
         else:
             df["is_isolation_forest"] = False
@@ -558,7 +583,8 @@ def detect_anomalies():
         anomalies_df = df[df["is_isolation_forest"] | df["is_outlier_3sigma"]].copy()
         
         result = []
-        for _, row in anomalies_df.head(50).iterrows():
+        # 💡 专家修正：移除 head(50) 截断，支持全量异常透出
+        for _, row in anomalies_df.iterrows():
             # 基础诊断逻辑 (RCA - Root Cause Analysis)
             diagnosis = "未知异常"
             if row["latency_ms"] > upper_bound and row["token_output"] < df["token_output"].median():
@@ -707,13 +733,14 @@ def predict_success():
         ]]
         
         # 预测
-        probability = model.predict_proba(input_features)[0]
+        # 💡 专家微调：Booster.predict 返回的是正类概率，无需 predict_proba
+        success_prob = float(model.predict(input_features)[0])
         
         return jsonify({
             "success": True,
-            "success_probability": round(float(probability[1]) * 100, 2),
-            "failure_probability": round(float(probability[0]) * 100, 2),
-            "prediction": "success" if probability[1] > 0.5 else "failure"
+            "success_probability": round(success_prob * 100, 2),
+            "failure_probability": round((1 - success_prob) * 100, 2),
+            "prediction": "success" if success_prob > 0.5 else "failure"
         })
         
     except Exception as e:
