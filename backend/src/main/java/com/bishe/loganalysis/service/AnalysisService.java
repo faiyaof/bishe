@@ -113,6 +113,24 @@ public class AnalysisService {
         return deepSeekService.optimizePrompt(originalPrompt, context);
     }
 
+    /**
+     * 触发真实 API 日志生成
+     */
+    public Map<String, Object> generateRealLogs(Map<String, Object> request) {
+        try {
+            String url = analysisServiceUrl + "/api/analysis/generate-batch";
+            log.info("正在调用 Python 真实数据生成服务: {}", url);
+            Map<String, Object> response = restTemplate.postForObject(url, request, Map.class);
+            if (response != null && Boolean.TRUE.equals(response.get("success"))) {
+                return response;
+            }
+            return Map.of("success", false, "message", "Python引擎返回失败");
+        } catch (Exception e) {
+            log.error("调用 Python 真实数据生成服务失败", e);
+            return Map.of("success", false, "message", "请求失败: " + e.getMessage());
+        }
+    }
+
     // ========== 回退逻辑与基础实现 ==========
 
     private Map<String, Object> getFallbackFeatureImportance() {

@@ -1,17 +1,24 @@
 package com.bishe.loganalysis.controller;
 
 import com.bishe.loganalysis.entity.InvitationCode;
-import com.bishe.loganalysis.entity.User;
 import com.bishe.loganalysis.service.InvitationCodeService;
-import com.bishe.loganalysis.service.UserService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 
-import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 
 @Slf4j
 @RestController
@@ -19,11 +26,9 @@ import java.util.Optional;
 @RequiredArgsConstructor
 @CrossOrigin(origins = "*")
 public class InvitationCodeController {
-    
+
     private final InvitationCodeService invitationCodeService;
-    private final UserService userService;
-    
-    // 验证邀请码（公开接口）
+
     @PostMapping("/validate")
     public ResponseEntity<Map<String, Object>> validateCode(@RequestBody Map<String, String> request) {
         String code = request.get("code");
@@ -33,25 +38,19 @@ public class InvitationCodeController {
             "message", valid ? "邀请码有效" : "邀请码无效或已过期"
         ));
     }
-    
-    // 生成邀请码（仅管理员）
+
+    @PreAuthorize("hasRole('ADMIN')")
     @PostMapping("/generate")
-    public ResponseEntity<Map<String, Object>> generateCode(
-            @RequestBody Map<String, Object> request,
-            @RequestHeader(value = "X-Username", required = false) String username) {
+    public ResponseEntity<Map<String, Object>> generateCode(@RequestBody Map<String, Object> request) {
         try {
-            // 验证权限
-            if (!isAdmin(username)) {
-                return ResponseEntity.status(403).body(Map.of(
-                    "success", false,
-                    "message", "权限不足，需要管理员权限"
-                ));
-            }
-            
-            String createdBy = (String) request.get("createdBy");
-            Integer maxUses = request.get("maxUses") != null ? (Integer) request.get("maxUses") : 1;
-            Integer expireDays = request.get("expireDays") != null ? (Integer) request.get("expireDays") : 30;
-            
+            String createdBy = currentUsername();
+            int maxUses = request.get("maxUses") instanceof Number
+                ? ((Number) request.get("maxUses")).intValue()
+                : 1;
+            int expireDays = request.get("expireDays") instanceof Number
+                ? ((Number) request.get("expireDays")).intValue()
+                : 30;
+
             InvitationCode code = invitationCodeService.generateCode(createdBy, maxUses, expireDays);
             return ResponseEntity.ok(Map.of(
                 "success", true,
@@ -66,31 +65,16 @@ public class InvitationCodeController {
             ));
         }
     }
-    
-    // 获取所有邀请码（仅管理员）
+
+    @PreAuthorize("hasRole('ADMIN')")
     @GetMapping("/list")
-    public ResponseEntity<?> getAllCodes(@RequestHeader(value = "X-Username", required = false) String username) {
-        if (!isAdmin(username)) {
-            return ResponseEntity.status(403).body(Map.of(
-                "success", false,
-                "message", "权限不足，需要管理员权限"
-            ));
-        }
+    public ResponseEntity<?> getAllCodes() {
         return ResponseEntity.ok(invitationCodeService.getAllCodes());
     }
-    
-    // 禁用邀请码（仅管理员）
+
+    @PreAuthorize("hasRole('ADMIN')")
     @PutMapping("/{id}/disable")
-    public ResponseEntity<Map<String, Object>> disableCode(
-            @PathVariable String id,
-            @RequestHeader(value = "X-Username", required = false) String username) {
-        if (!isAdmin(username)) {
-            return ResponseEntity.status(403).body(Map.of(
-                "success", false,
-                "message", "权限不足，需要管理员权限"
-            ));
-        }
-        
+    public ResponseEntity<Map<String, Object>> disableCode(@PathVariable String id) {
         try {
             invitationCodeService.disableCode(id);
             return ResponseEntity.ok(Map.of(
@@ -104,19 +88,10 @@ public class InvitationCodeController {
             ));
         }
     }
-    
-    // 启用邀请码（仅管理员）
+
+    @PreAuthorize("hasRole('ADMIN')")
     @PutMapping("/{id}/enable")
-    public ResponseEntity<Map<String, Object>> enableCode(
-            @PathVariable String id,
-            @RequestHeader(value = "X-Username", required = false) String username) {
-        if (!isAdmin(username)) {
-            return ResponseEntity.status(403).body(Map.of(
-                "success", false,
-                "message", "权限不足，需要管理员权限"
-            ));
-        }
-        
+    public ResponseEntity<Map<String, Object>> enableCode(@PathVariable String id) {
         try {
             invitationCodeService.enableCode(id);
             return ResponseEntity.ok(Map.of(
@@ -130,19 +105,10 @@ public class InvitationCodeController {
             ));
         }
     }
-    
-    // 删除邀请码（仅管理员）
+
+    @PreAuthorize("hasRole('ADMIN')")
     @DeleteMapping("/{id}")
-    public ResponseEntity<Map<String, Object>> deleteCode(
-            @PathVariable String id,
-            @RequestHeader(value = "X-Username", required = false) String username) {
-        if (!isAdmin(username)) {
-            return ResponseEntity.status(403).body(Map.of(
-                "success", false,
-                "message", "权限不足，需要管理员权限"
-            ));
-        }
-        
+    public ResponseEntity<Map<String, Object>> deleteCode(@PathVariable String id) {
         try {
             invitationCodeService.deleteCode(id);
             return ResponseEntity.ok(Map.of(
@@ -156,13 +122,12 @@ public class InvitationCodeController {
             ));
         }
     }
-    
-    // 检查是否为管理员
-    private boolean isAdmin(String username) {
-        if (username == null || username.isEmpty()) {
-            return false;
+
+    private String currentUsername() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null || authentication.getName() == null) {
+            return "";
         }
-        Optional<User> user = userService.getByUsername(username);
-        return user.isPresent() && "ADMIN".equals(user.get().getRole());
+        return authentication.getName();
     }
 }

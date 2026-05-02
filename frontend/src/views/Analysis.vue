@@ -38,6 +38,21 @@
               <label class="form-label text-muted">特征空间</label>
               <div>{{ Object.keys(featureImportance).length }} 维核心特征</div>
             </div>
+            <hr>
+            <div class="algorithm-explainer">
+              <a class="d-flex align-items-center text-decoration-none" data-bs-toggle="collapse" href="#algorithmInfo" role="button">
+                <i class="bi bi-info-circle text-primary me-2"></i>
+                <span class="fw-semibold text-primary small">为什么使用此算法架构？</span>
+                <i class="bi bi-chevron-down text-primary ms-auto"></i>
+              </a>
+              <div class="collapse mt-2" id="algorithmInfo">
+                <div class="p-3 bg-light rounded small text-muted lh-lg">
+                  <p class="mb-2"><strong class="text-dark">🌲 LightGBM</strong> — 微软开源的梯度提升决策树算法，擅长处理高维特征的非线性关系。相比传统线性回归，它能自动发现"当指令复杂度>3 且 清晰度<0.5 时，失败率急剧上升"这类组合模式。</p>
+                  <p class="mb-2"><strong class="text-dark">🎯 SHAP (SHapley Additive exPlanations)</strong> — 源自博弈论的归因模型。它不仅告诉你"指令清晰度很重要"，还能精确量化每个特征对<strong>每一条预测结果</strong>的独立贡献值（正向提升 ↑ / 负向抑制 ↓），打破了 AI 模型的黑盒效应。</p>
+                  <p class="mb-0 text-dark"><strong>二者结合</strong>：LightGBM 负责高精度拟合，SHAP 负责可解释性归因 — 既"准"又"透明"。</p>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </div>

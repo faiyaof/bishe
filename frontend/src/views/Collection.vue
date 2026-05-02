@@ -61,14 +61,37 @@
                 </div>
               </div>
 
-              <button 
-                class="btn btn-primary btn-lg" 
-                @click="generateLogs" 
+              <button
+                class="btn btn-primary btn-lg"
+                @click="generateLogs"
                 :disabled="simLoading || !logCount || logCount < 1"
               >
                 <span v-if="simLoading" class="spinner-border spinner-border-sm me-2"></span>
                 {{ simLoading ? '生成中...' : '生成模拟日志' }}
               </button>
+
+              <!-- 生成进度 -->
+              <div v-if="simLoading || simProgress.message" class="mt-4">
+                <div class="card border-primary">
+                  <div class="card-body">
+                    <h6 class="mb-2">
+                      <i class="bi" :class="simLoading ? 'bi-arrow-repeat spin' : (simProgress.success ? 'bi-check-circle-fill text-success' : 'bi-x-circle-fill text-danger')"></i>
+                      生成状态
+                    </h6>
+                    <p class="mb-2 text-muted small">{{ simProgress.message }}</p>
+                    <div v-if="simLoading && simProgress.total > 0" class="progress mb-2" style="height:18px;">
+                      <div
+                        class="progress-bar progress-bar-striped progress-bar-animated bg-primary"
+                        :style="{ width: simProgressPercent + '%' }"
+                      >{{ simProgressPercent }}%</div>
+                    </div>
+                    <small class="text-muted" v-if="simProgress.done > 0">
+                      已生成: {{ simProgress.done }} / {{ simProgress.total }} 条
+                      <span v-if="simProgress.elapsedMs"> · 已用时 {{ (simProgress.elapsedMs / 1000).toFixed(1) }}s</span>
+                    </small>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -417,6 +440,39 @@ const simLoading = ref(false)
 const logCount = ref(100)
 const lastSimResult = ref(null)
 const overallStats = ref({})
+const simProgress = ref({ running: false, total: 0, done: 0, success: false, message: '', elapsedMs: 0 })
+
+const simProgressPercent = computed(() => {
+  if (!simProgress.value.total) return 0
+  return Math.min(100, Math.round((simProgress.value.done / simProgress.value.total) * 100))
+})
+
+let simPollTimer = null
+
+const startSimPolling = () => {
+  stopSimPolling()
+  simPollTimer = setInterval(async () => {
+    try {
+      const res = await axios.get('/api/test/generate-status')
+      simProgress.value = res.data
+      if (!res.data.running) {
+        stopSimPolling()
+        simLoading.value = false
+        if (res.data.success) {
+          lastSimResult.value = { generatedCount: res.data.total, timeMs: res.data.elapsedMs || 0, timestamp: new Date() }
+          showToast(res.data.message, 'success')
+          loadOverallStats()
+        } else {
+          showToast(res.data.message || '生成失败', 'danger')
+        }
+      }
+    } catch (e) { /* 静默 */ }
+  }, 1000)
+}
+
+const stopSimPolling = () => {
+  if (simPollTimer) { clearInterval(simPollTimer); simPollTimer = null }
+}
 
 const loadOverallStats = async () => {
   try {
@@ -433,18 +489,22 @@ const generateLogs = async () => {
     return
   }
   simLoading.value = true
+  simProgress.value = { running: true, total: logCount.value, done: 0, success: false, message: '正在启动生成任务...', elapsedMs: 0 }
   try {
     const res = await axios.post('/api/test/generate-logs', { count: logCount.value })
     if (res.data.success) {
-      lastSimResult.value = { ...res.data, timestamp: new Date() }
-      showToast(res.data.message, 'success')
+      startSimPolling()
     } else {
+      simLoading.value = false
+      simProgress.value.running = false
+      simProgress.value.message = res.data.message || '启动失败'
       showToast(res.data.message || '生成失败', 'danger')
     }
   } catch (error) {
-    showToast('生成失败: ' + (error.response?.data?.message || error.message), 'danger')
-  } finally {
     simLoading.value = false
+    simProgress.value.running = false
+    simProgress.value.message = '请求失败: ' + (error.response?.data?.message || error.message)
+    showToast('生成失败: ' + (error.response?.data?.message || error.message), 'danger')
   }
 }
 
@@ -563,6 +623,7 @@ const stopPolling = () => {
 
 onUnmounted(() => {
   stopPolling()
+  stopSimPolling()
 })
 
 const importHfDataset = async () => {
@@ -599,9 +660,18 @@ const importHfDataset = async () => {
   }
 }
 
-// 页面加载时检查是否有正在运行的导入任务
 onMounted(async () => {
   loadOverallStats()
+  // 检查是否有正在运行的生成任务
+  try {
+    const res = await axios.get('/api/test/generate-status')
+    if (res.data.running) {
+      simLoading.value = true
+      simProgress.value = res.data
+      startSimPolling()
+    }
+  } catch (e) { /* 静默 */ }
+  // 检查是否有正在运行的导入任务
   try {
     const res = await axios.get('/api/logs/import-status')
     if (res.data.running) {

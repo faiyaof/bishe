@@ -53,6 +53,60 @@
       </div>
     </div>
 
+    <!-- 管理员：真实日志数据生成器 (API 模式) -->
+    <div class="card mb-4 border-primary" v-if="isAdmin">
+      <div class="card-header bg-primary text-white d-flex justify-content-between align-items-center">
+        <h5 class="card-title mb-0"><i class="bi bi-cloud-download"></i> 真实日志数据生成器 (API 模式)</h5>
+        <span class="badge bg-light text-primary">ADMIN ONLY</span>
+      </div>
+      <div class="card-body">
+        <div class="row g-3 mb-3">
+          <div class="col-md-4">
+            <label class="form-label">API Key</label>
+            <input type="password" class="form-control" v-model="generatorStore.config.apiKey" placeholder="sk-..." :disabled="generatorStore.isGenerating">
+          </div>
+          <div class="col-md-4">
+            <label class="form-label">Base URL (Endpoint)</label>
+            <input type="text" class="form-control" v-model="generatorStore.config.baseUrl" placeholder="https://api.deepseek.com" :disabled="generatorStore.isGenerating">
+          </div>
+          <div class="col-md-2">
+            <label class="form-label">模型名称</label>
+            <input type="text" class="form-control" v-model="generatorStore.config.model" placeholder="deepseek-coder" :disabled="generatorStore.isGenerating">
+          </div>
+          <div class="col-md-2">
+            <label class="form-label">生成总量</label>
+            <input type="number" class="form-control" v-model.number="generatorStore.config.totalTarget" min="10" step="50" :disabled="generatorStore.isGenerating">
+          </div>
+        </div>
+        
+        <div class="d-flex align-items-center gap-3">
+          <button class="btn btn-primary px-4" @click="generatorStore.startGeneration()" v-if="!generatorStore.isGenerating">
+            <i class="bi bi-play-fill"></i> 开始生成
+          </button>
+          <button class="btn btn-danger px-4" @click="generatorStore.stopGeneration()" v-else>
+            <i class="bi bi-stop-fill"></i> 停止生成
+          </button>
+          
+          <div class="flex-grow-1" v-if="generatorStore.isGenerating || generatorStore.generatedLogs > 0 || generatorStore.statusMessage">
+            <div class="d-flex justify-content-between small text-muted mb-1" v-if="generatorStore.totalLogs > 0">
+              <span>进度: {{ generatorStore.generatedLogs }} / {{ generatorStore.totalLogs }}</span>
+              <span>{{ generatorStore.progress }}%</span>
+            </div>
+            <div class="progress mb-2" style="height: 10px;" v-if="generatorStore.totalLogs > 0">
+              <div class="progress-bar progress-bar-striped progress-bar-animated" 
+                   :style="{width: generatorStore.progress + '%'}"></div>
+            </div>
+            <div class="alert alert-sm mb-0 py-1 px-2 d-flex justify-content-between align-items-center" 
+                 :class="{'alert-info': generatorStore.statusType === 'info', 'alert-success': generatorStore.statusType === 'success', 'alert-warning': generatorStore.statusType === 'warning', 'alert-danger': generatorStore.statusType === 'error'}"
+                 v-if="generatorStore.statusMessage">
+              <span><i class="bi" :class="{'bi-info-circle': generatorStore.statusType === 'info', 'bi-check-circle': generatorStore.statusType === 'success', 'bi-exclamation-triangle': generatorStore.statusType === 'warning' || generatorStore.statusType === 'error'}"></i> {{ generatorStore.statusMessage }}</span>
+              <button type="button" class="btn-close" style="font-size: 0.6rem;" @click="generatorStore.resetStatus()" v-if="generatorStore.isFinished"></button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- 测试进度 -->
     <div class="card mb-4" v-if="testProgress.length > 0">
       <div class="card-header">
@@ -369,12 +423,126 @@
         </div>
       </div>
     </div>
+
+    <!-- 保存当前结果 -->
+    <div class="card mt-4" v-if="testResults">
+      <div class="card-body d-flex align-items-center gap-3">
+        <input type="text" class="form-control" style="max-width:300px" v-model="saveName" placeholder="为本次测试命名（可选）" />
+        <button class="btn btn-success" @click="saveCurrentResult" :disabled="saving">
+          <span v-if="saving" class="spinner-border spinner-border-sm me-1"></span>
+          <i v-else class="bi bi-cloud-arrow-up me-1"></i>
+          {{ saving ? '保存中...' : '保存本次测试结果' }}
+        </button>
+        <span v-if="saveMsg" :class="saveMsgClass">{{ saveMsg }}</span>
+      </div>
+    </div>
+
+    <!-- 历史测试记录 -->
+    <div class="card mt-4">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <h5 class="card-title mb-0"><i class="bi bi-clock-history me-2"></i>历史测试记录</h5>
+        <button class="btn btn-outline-secondary btn-sm" @click="loadHistory">
+          <i class="bi bi-arrow-clockwise"></i> 刷新
+        </button>
+      </div>
+      <div class="card-body">
+        <div v-if="historyList.length === 0" class="text-center text-muted py-3">暂无记录</div>
+        <div class="table-responsive" v-else>
+          <table class="table table-hover table-sm">
+            <thead>
+              <tr>
+                <th>测试名称</th>
+                <th>时间</th>
+                <th>存储吞吐(条/s)</th>
+                <th>平均查询(ms)</th>
+                <th>预测准确率</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="rec in historyList" :key="rec.id">
+                <td>{{ rec.testName }}</td>
+                <td>{{ formatDate(rec.createdAt) }}</td>
+                <td>{{ rec.result?.performance?.storage?.throughputPerSecond ?? '—' }}</td>
+                <td>{{ rec.result?.performance?.query?.avgTimeMs ?? '—' }}</td>
+                <td>{{ rec.result?.accuracy?.prediction?.accuracy != null ? rec.result.accuracy.prediction.accuracy + '%' : '—' }}</td>
+                <td>
+                  <button class="btn btn-outline-danger btn-sm" @click="deleteRecord(rec.id)">
+                    <i class="bi bi-trash"></i>
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import axios from 'axios'
+import { useGeneratorStore } from '../stores/generatorStore'
+
+const userStr = localStorage.getItem('user')
+const isAdmin = ref(userStr ? JSON.parse(userStr).role === 'ADMIN' : false)
+
+const generatorStore = useGeneratorStore()
+
+// ---- 历史记录 ----
+const historyList = ref([])
+const saveName = ref('')
+const saving = ref(false)
+const saveMsg = ref('')
+const saveMsgClass = ref('text-success')
+
+async function loadHistory() {
+  try {
+    const res = await axios.get('/api/test/records')
+    historyList.value = res.data
+  } catch (e) {
+    console.error('加载历史记录失败', e)
+  }
+}
+
+async function saveCurrentResult() {
+  if (!testResults.value) return
+  saving.value = true
+  saveMsg.value = ''
+  try {
+    const name = saveName.value.trim() || `测试记录 ${new Date().toLocaleString('zh-CN')}`
+    await axios.post('/api/test/records/save', { testName: name, result: testResults.value })
+    saveMsg.value = '保存成功'
+    saveMsgClass.value = 'text-success small'
+    saveName.value = ''
+    loadHistory()
+  } catch (e) {
+    saveMsg.value = '保存失败: ' + (e.response?.data?.message || e.message)
+    saveMsgClass.value = 'text-danger small'
+  } finally {
+    saving.value = false
+  }
+}
+
+async function deleteRecord(id) {
+  if (!confirm('确认删除此记录？')) return
+  try {
+    await axios.delete(`/api/test/records/${id}`)
+    historyList.value = historyList.value.filter(r => r.id !== id)
+  } catch (e) {
+    alert('删除失败')
+  }
+}
+
+function formatDate(dt) {
+  if (!dt) return ''
+  return new Date(dt).toLocaleString('zh-CN')
+}
+
+onMounted(() => {
+  loadHistory()
+})
 
 const testing = ref(false)
 const testProgress = ref([])
@@ -452,10 +620,9 @@ function addProgressLog(message, type = 'info') {
 
 // 获取请求头
 function getHeaders() {
-  const userStr = localStorage.getItem('user')
-  if (userStr) {
-    const user = JSON.parse(userStr)
-    return { 'X-Username': user.username }
+  const token = localStorage.getItem('token')
+  if (token) {
+    return { Authorization: `Bearer ${token}` }
   }
   return {}
 }

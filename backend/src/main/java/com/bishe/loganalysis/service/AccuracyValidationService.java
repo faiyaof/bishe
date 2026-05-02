@@ -27,8 +27,9 @@ public class AccuracyValidationService {
         Map<String, Object> result = new LinkedHashMap<>();
 
         try {
-            // 获取所有日志
-            List<GenerationLog> allLogs = mongoTemplate.findAll(GenerationLog.class);
+            // 获取所有日志并先打散，避免按插入顺序切分带来偏差
+            List<GenerationLog> allLogs = new ArrayList<>(mongoTemplate.findAll(GenerationLog.class));
+            Collections.shuffle(allLogs, new java.util.Random(42));
 
             if (allLogs.size() < 20) {
                 result.put("success", false);
@@ -54,6 +55,9 @@ public class AccuracyValidationService {
                 predictRequest.put("domain", log.getPrompt().getDomain());
                 predictRequest.put("complexity", log.getPrompt().getComplexity());
                 predictRequest.put("clarityScore", log.getPrompt().getClarityScore());
+                predictRequest.put("clarity_score", log.getPrompt().getClarityScore());
+                predictRequest.put("textLength", log.getPrompt().getLengthChars());
+                predictRequest.put("text_length", log.getPrompt().getLengthChars());
 
                 // 获取预测结果
                 Map<String, Object> prediction = analysisService.predict(predictRequest);

@@ -1,5 +1,21 @@
 <template>
   <div class="statistics-page">
+    <!-- 时间范围筛选 -->
+    <div class="card mb-3">
+      <div class="card-body py-2">
+        <div class="d-flex align-items-center gap-3 flex-wrap">
+          <span class="fw-semibold text-muted small">时间范围</span>
+          <div class="d-flex align-items-center gap-2">
+            <input type="datetime-local" class="form-control form-control-sm" style="width:190px" v-model="filterStore.startDate" />
+            <span class="text-muted">—</span>
+            <input type="datetime-local" class="form-control form-control-sm" style="width:190px" v-model="filterStore.endDate" />
+          </div>
+          <button class="btn btn-primary btn-sm" @click="loadData">筛选</button>
+          <button class="btn btn-outline-secondary btn-sm" @click="filterStore.clearFilter(); loadData()">清除</button>
+        </div>
+      </div>
+    </div>
+
     <div v-if="loading" class="text-center py-5">
       <div class="spinner-border text-primary"></div>
       <p class="mt-2 text-muted">加载统计数据中...</p>
@@ -79,6 +95,7 @@
 import { ref, onMounted, onUnmounted, nextTick } from 'vue'
 import * as echarts from 'echarts'
 import axios from 'axios'
+import { useFilterStore } from '../stores/filterStore'
 
 const clarityChart = ref(null)
 const codeLengthChart = ref(null)
@@ -90,16 +107,19 @@ const loading = ref(true)
 const loadError = ref('')
 let charts = {}
 
+const filterStore = useFilterStore()
+
 async function loadData() {
   loading.value = true
   loadError.value = ''
+  const params = filterStore.buildDateParams()
   try {
     const [clarityRes, codeLengthRes, tokenRes, latencyRes, matrixRes] = await Promise.all([
-      axios.get('/api/logs/statistics/clarity'),
-      axios.get('/api/logs/statistics/codelength'),
-      axios.get('/api/logs/statistics/token'),
-      axios.get('/api/logs/statistics/latency'),
-      axios.get('/api/logs/statistics/matrix')
+      axios.get('/api/logs/statistics/clarity', { params }),
+      axios.get('/api/logs/statistics/codelength', { params }),
+      axios.get('/api/logs/statistics/token', { params }),
+      axios.get('/api/logs/statistics/latency', { params }),
+      axios.get('/api/logs/statistics/matrix', { params })
     ])
 
     // 先关闭 loading 让 DOM 渲染出来

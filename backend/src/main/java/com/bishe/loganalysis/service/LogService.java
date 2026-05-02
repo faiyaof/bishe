@@ -19,6 +19,7 @@ import org.springframework.stereotype.Service;
 import org.bson.Document;
 
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
 
 @Slf4j
@@ -117,7 +118,12 @@ public class LogService {
     public StatisticsResponse getOverallStatistics() {
         long totalCount = logRepository.count();
         long successCount = logRepository.countByCompileSuccess(true);
-        long seedCount = logRepository.countByIsSeed(true); // 新增：统计种子数据量
+        long seedCount = logRepository.countByIsSeed(true); // 种子数据量
+        long apiCount = logRepository.countBySourceType("api");
+        long simCount = logRepository.countBySourceType("simulated");
+        if (simCount == 0 && apiCount == 0) { // 兜底：如果没有sourceType字段的数据，默认视为simulated
+            simCount = totalCount - seedCount;
+        }
         Double successRate = totalCount > 0 ? (double) successCount / totalCount * 100 : 0.0;
         
         // 使用聚合管道计算平均值
@@ -138,7 +144,9 @@ public class LogService {
         return StatisticsResponse.builder()
             .totalLogs(totalCount)
             .successCount(successCount)
-            .seedCount(seedCount) // 新增字段
+            .seedCount(seedCount) // 种子字段
+            .apiCount(apiCount)
+            .simCount(simCount)
             .successRate(Math.round(successRate * 100.0) / 100.0)
             .avgLatency(avgLatency != null ? Math.round(avgLatency * 100.0) / 100.0 : 0.0)
             .avgTokenOutput(avgTokenOutput != null ? Math.round(avgTokenOutput * 100.0) / 100.0 : 0.0)
@@ -146,8 +154,17 @@ public class LogService {
     }
     
     // 按领域统计成功率
-    public List<Document> getSuccessRateByDomain() {
+    /** 构建时间范围 MatchOperation，start/end 均可为 null */
+    private MatchOperation buildDateMatch(LocalDateTime start, LocalDateTime end) {
+        Criteria c = Criteria.where("timestamp");
+        if (start != null) c = c.gte(start);
+        if (end != null) c = c.lte(end);
+        return Aggregation.match(c);
+    }
+
+    public List<Document> getSuccessRateByDomain(LocalDateTime start, LocalDateTime end) {
         Aggregation aggregation = Aggregation.newAggregation(
+            buildDateMatch(start, end),
             Aggregation.group("prompt.domain")
                 .count().as("total")
                 .sum(ConditionalOperators.when(ComparisonOperators.valueOf("compile.success").equalToValue(true))
@@ -161,23 +178,17 @@ public class LogService {
                 .andExpression("round(success * 100.0 / total, 2)").as("successRate"),
             Aggregation.sort(Sort.Direction.DESC, "total")
         );
-        
-        AggregationResults<Document> results = mongoTemplate.aggregate(
-            aggregation, "logs", Document.class
-        );
-        
-        return results.getMappedResults();
+        return mongoTemplate.aggregate(aggregation, "logs", Document.class).getMappedResults();
     }
     
     // 按数据来源统计
-    public List<Document> getStatsBySourceType() {
+    public List<Document> getStatsBySourceType(LocalDateTime start, LocalDateTime end) {
         Aggregation aggregation = Aggregation.newAggregation(
+            buildDateMatch(start, end),
             Aggregation.group("sourceType")
                 .count().as("total")
                 .sum(ConditionalOperators.when(ComparisonOperators.valueOf("compile.success").equalToValue(true))
-                    .then(1)
-                    .otherwise(0))
-                .as("success")
+                    .then(1).otherwise(0)).as("success")
                 .avg("generation.latencyMs").as("avgLatency")
                 .avg("generation.tokenOutput").as("avgTokens"),
             Aggregation.project()
@@ -189,23 +200,16 @@ public class LogService {
                 .andExpression("round(avgTokens, 2)").as("avgTokens"),
             Aggregation.sort(Sort.Direction.DESC, "total")
         );
-        
-        AggregationResults<Document> results = mongoTemplate.aggregate(
-            aggregation, "logs", Document.class
-        );
-        
-        return results.getMappedResults();
+        return mongoTemplate.aggregate(aggregation, "logs", Document.class).getMappedResults();
     }
-    
-    // 按复杂度统计
-    public List<Document> getStatsByComplexity() {
+
+    public List<Document> getStatsByComplexity(LocalDateTime start, LocalDateTime end) {
         Aggregation aggregation = Aggregation.newAggregation(
+            buildDateMatch(start, end),
             Aggregation.group("prompt.complexity")
                 .count().as("total")
                 .sum(ConditionalOperators.when(ComparisonOperators.valueOf("compile.success").equalToValue(true))
-                    .then(1)
-                    .otherwise(0))
-                .as("success")
+                    .then(1).otherwise(0)).as("success")
                 .avg("generation.latencyMs").as("avgLatency")
                 .avg("generation.tokenOutput").as("avgTokens"),
             Aggregation.project()
@@ -217,45 +221,32 @@ public class LogService {
                 .andExpression("round(avgTokens, 2)").as("avgTokens"),
             Aggregation.sort(Sort.Direction.ASC, "complexity")
         );
-        
-        AggregationResults<Document> results = mongoTemplate.aggregate(
-            aggregation, "logs", Document.class
-        );
-        
-        return results.getMappedResults();
+        return mongoTemplate.aggregate(aggregation, "logs", Document.class).getMappedResults();
     }
-    
-    // 高频错误统计
-    public List<Document> getErrorDistribution() {
+
+    public List<Document> getErrorDistribution(LocalDateTime start, LocalDateTime end) {
         Aggregation aggregation = Aggregation.newAggregation(
+            buildDateMatch(start, end),
             Aggregation.match(Criteria.where("compile.success").is(false)),
-            Aggregation.group("compile.errorType")
-                .count().as("count"),
+            Aggregation.group("compile.errorType").count().as("count"),
             Aggregation.project()
                 .andExpression("_id").as("errorType")
                 .andExpression("count").as("count"),
             Aggregation.sort(Sort.Direction.DESC, "count"),
             Aggregation.limit(10)
         );
-        
-        AggregationResults<Document> results = mongoTemplate.aggregate(
-            aggregation, "logs", Document.class
-        );
-        
-        return results.getMappedResults();
+        return mongoTemplate.aggregate(aggregation, "logs", Document.class).getMappedResults();
     }
-    
-    // 清晰度与成功率关系
-    public List<Document> getClarityVsSuccess() {
+
+    public List<Document> getClarityVsSuccess(LocalDateTime start, LocalDateTime end) {
         Aggregation aggregation = Aggregation.newAggregation(
+            buildDateMatch(start, end),
             Aggregation.bucket("prompt.clarityScore")
                 .withBoundaries(0, 0.2, 0.4, 0.6, 0.8, 1.01)
                 .withDefaultBucket("other")
                 .andOutputCount().as("total")
                 .andOutput(ConditionalOperators.when(ComparisonOperators.valueOf("compile.success").equalToValue(true))
-                    .then(1)
-                    .otherwise(0))
-                .sum().as("success"),
+                    .then(1).otherwise(0)).sum().as("success"),
             Aggregation.project()
                 .andExpression("round(_id * 100)").as("clarityMin")
                 .andExpression("round((_id + 0.2) * 100)").as("clarityMax")
@@ -263,17 +254,12 @@ public class LogService {
                 .andExpression("success").as("success")
                 .andExpression("round(success * 100.0 / total, 2)").as("successRate")
         );
-        
-        AggregationResults<Document> results = mongoTemplate.aggregate(
-            aggregation, "logs", Document.class
-        );
-        
-        return results.getMappedResults();
+        return mongoTemplate.aggregate(aggregation, "logs", Document.class).getMappedResults();
     }
-    
-    // Token消耗分布
-    public List<Document> getTokenDistribution() {
+
+    public List<Document> getTokenDistribution(LocalDateTime start, LocalDateTime end) {
         Aggregation aggregation = Aggregation.newAggregation(
+            buildDateMatch(start, end),
             Aggregation.bucket("generation.tokenOutput")
                 .withBoundaries(0, 1000, 4000, 100000)
                 .withDefaultBucket("其他")
@@ -282,77 +268,57 @@ public class LogService {
                 .andExpression("_id").as("range")
                 .andExpression("count").as("count")
         );
-        
-        AggregationResults<Document> results = mongoTemplate.aggregate(
-            aggregation, "logs", Document.class
-        );
-        
-        List<Document> mapped = results.getMappedResults();
+        List<Document> mapped = mongoTemplate.aggregate(aggregation, "logs", Document.class).getMappedResults();
         for (Document doc : mapped) {
             Object range = doc.get("range");
             if (range instanceof Number) {
                 int val = ((Number) range).intValue();
-                String label = switch (val) {
+                doc.put("name", switch (val) {
                     case 0 -> "轻量级任务 (<1k)";
                     case 1000 -> "中等任务 (1k-4k)";
                     case 4000 -> "工程级任务 (>4k)";
                     default -> "其他";
-                };
-                doc.put("name", label);
-            } else {
-                doc.put("name", "其他");
-            }
+                });
+            } else { doc.put("name", "其他"); }
         }
-        
         return mapped;
     }
-    
-    // 代码长度与失败率分析
-    public List<Document> getCodeLengthVsFailure() {
+
+    public List<Document> getCodeLengthVsFailure(LocalDateTime start, LocalDateTime end) {
         Aggregation aggregation = Aggregation.newAggregation(
+            buildDateMatch(start, end),
             Aggregation.bucket("generation.codeLengthLines")
                 .withBoundaries(0, 20, 50, 100, 10000)
                 .withDefaultBucket("other")
                 .andOutputCount().as("total")
                 .andOutput(ConditionalOperators.when(ComparisonOperators.valueOf("compile.success").equalToValue(false))
-                    .then(1)
-                    .otherwise(0))
-                .sum().as("failed"),
+                    .then(1).otherwise(0)).sum().as("failed"),
             Aggregation.project()
                 .andExpression("_id").as("range")
                 .andExpression("total").as("total")
                 .andExpression("failed").as("failed")
                 .andExpression("round(failed * 100.0 / total, 2)").as("failureRate")
         );
-        
-        AggregationResults<Document> results = mongoTemplate.aggregate(
-            aggregation, "logs", Document.class
-        );
-        
-        List<Document> mapped = results.getMappedResults();
+        List<Document> mapped = mongoTemplate.aggregate(aggregation, "logs", Document.class).getMappedResults();
         for (Document doc : mapped) {
             Object range = doc.get("range");
             if (range instanceof Number) {
                 int val = ((Number) range).intValue();
-                String label = switch (val) {
+                doc.put("name", switch (val) {
                     case 0 -> "<20行";
                     case 20 -> "20-50行";
                     case 50 -> "50-100行";
                     case 100 -> ">100行";
                     default -> "其他";
-                };
-                doc.put("name", label);
-            } else {
-                doc.put("name", "其他");
-            }
+                });
+            } else { doc.put("name", "其他"); }
         }
-        
         return mapped;
     }
-    
-    // 耗时分布分析
-    public List<Document> getLatencyDistribution() {
+
+    public List<Document> getLatencyDistribution(LocalDateTime start, LocalDateTime end) {
         Aggregation aggregation = Aggregation.newAggregation(
+            buildDateMatch(start, end),
             Aggregation.bucket("generation.latencyMs")
                 .withBoundaries(0, 500, 1000, 2000, 5000, 100000)
                 .withDefaultBucket("other")
@@ -361,42 +327,31 @@ public class LogService {
                 .andExpression("_id").as("range")
                 .andExpression("count").as("count")
         );
-        
-        AggregationResults<Document> results = mongoTemplate.aggregate(
-            aggregation, "logs", Document.class
-        );
-        
-        List<Document> mapped = results.getMappedResults();
+        List<Document> mapped = mongoTemplate.aggregate(aggregation, "logs", Document.class).getMappedResults();
         for (Document doc : mapped) {
             Object range = doc.get("range");
             if (range instanceof Number) {
                 int val = ((Number) range).intValue();
-                String label = switch (val) {
+                doc.put("name", switch (val) {
                     case 0 -> "<500ms";
                     case 500 -> "500-1000ms";
                     case 1000 -> "1-2s";
                     case 2000 -> "2-5s";
                     case 5000 -> ">5s";
                     default -> "其他";
-                };
-                doc.put("name", label);
-            } else {
-                doc.put("name", "其他");
-            }
+                });
+            } else { doc.put("name", "其他"); }
         }
-        
         return mapped;
     }
-    
-    // 领域-复杂度矩阵
-    public List<Document> getDomainComplexityMatrix() {
+
+    public List<Document> getDomainComplexityMatrix(LocalDateTime start, LocalDateTime end) {
         Aggregation aggregation = Aggregation.newAggregation(
+            buildDateMatch(start, end),
             Aggregation.group("prompt.domain", "prompt.complexity")
                 .count().as("total")
                 .sum(ConditionalOperators.when(ComparisonOperators.valueOf("compile.success").equalToValue(true))
-                    .then(1)
-                    .otherwise(0))
-                .as("success")
+                    .then(1).otherwise(0)).as("success")
                 .avg("generation.latencyMs").as("avgLatency"),
             Aggregation.project()
                 .andExpression("_id.domain").as("domain")
@@ -407,29 +362,17 @@ public class LogService {
                 .andExpression("round(avgLatency, 2)").as("avgLatency"),
             Aggregation.sort(Sort.Direction.ASC, "domain").and(Sort.Direction.ASC, "complexity")
         );
-        
-        AggregationResults<Document> results = mongoTemplate.aggregate(
-            aggregation, "logs", Document.class
-        );
-        
-        return results.getMappedResults();
+        return mongoTemplate.aggregate(aggregation, "logs", Document.class).getMappedResults();
     }
-    
-    // 时间序列分析
-    public List<Document> getTimeSeries(String interval) {
-        String dateFormat;
-        switch (interval) {
-            case "hour":
-                dateFormat = "%Y-%m-%d %H:00";
-                break;
-            case "month":
-                dateFormat = "%Y-%m";
-                break;
-            default:
-                dateFormat = "%Y-%m-%d";
-        }
-        
+
+    public List<Document> getTimeSeries(String interval, LocalDateTime start, LocalDateTime end) {
+        String dateFormat = switch (interval) {
+            case "hour" -> "%Y-%m-%d %H:00";
+            case "month" -> "%Y-%m";
+            default -> "%Y-%m-%d";
+        };
         Aggregation aggregation = Aggregation.newAggregation(
+            buildDateMatch(start, end),
             Aggregation.project()
                 .and(DateOperators.DateToString.dateOf("timestamp").toString(dateFormat)).as("date")
                 .and("compile.success").as("success")
@@ -438,9 +381,7 @@ public class LogService {
             Aggregation.group("date")
                 .count().as("total")
                 .sum(ConditionalOperators.when(ComparisonOperators.valueOf("success").equalToValue(true))
-                    .then(1)
-                    .otherwise(0))
-                .as("success")
+                    .then(1).otherwise(0)).as("success")
                 .avg("latency").as("avgLatency")
                 .sum("tokens").as("totalTokens"),
             Aggregation.project()
@@ -452,20 +393,15 @@ public class LogService {
                 .andExpression("totalTokens").as("totalTokens"),
             Aggregation.sort(Sort.Direction.ASC, "date")
         );
-        
-        AggregationResults<Document> results = mongoTemplate.aggregate(
-            aggregation, "logs", Document.class
-        );
-        
-        return results.getMappedResults();
+        return mongoTemplate.aggregate(aggregation, "logs", Document.class).getMappedResults();
     }
-    
+
     // 删除日志
     public long deleteLogs(List<String> ids) {
         Query query = new Query(Criteria.where("id").in(ids));
         return mongoTemplate.remove(query, GenerationLog.class).getDeletedCount();
     }
-    
+
     // 清空所有日志
     public long deleteAllLogs() {
         long count = logRepository.count();
@@ -613,5 +549,75 @@ public class LogService {
         Update update = new Update().set("isSeed", false);
         mongoTemplate.updateMulti(query, update, GenerationLog.class);
         log.info("已清空所有种子标记");
+    }
+
+    private static final DateTimeFormatter EXPORT_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+
+    /** 导出为 CSV 字节流，最多 limit 条（0 = 不限） */
+    public byte[] exportCsv(int limit) {
+        List<GenerationLog> logs = fetchForExport(limit);
+        StringBuilder sb = new StringBuilder();
+        sb.append("id,timestamp,domain,complexity,clarityScore,promptLength,compileSuccess,errorType,latencyMs,tokenInput,tokenOutput,codeLengthLines,sourceType\n");
+        for (GenerationLog l : logs) {
+            sb.append(esc(l.getId())).append(',');
+            sb.append(l.getTimestamp() != null ? l.getTimestamp().format(EXPORT_FMT) : "").append(',');
+            sb.append(l.getPrompt() != null ? esc(l.getPrompt().getDomain()) : "").append(',');
+            sb.append(l.getPrompt() != null && l.getPrompt().getComplexity() != null ? l.getPrompt().getComplexity() : "").append(',');
+            sb.append(l.getPrompt() != null && l.getPrompt().getClarityScore() != null ? l.getPrompt().getClarityScore() : "").append(',');
+            sb.append(l.getPrompt() != null && l.getPrompt().getLengthChars() != null ? l.getPrompt().getLengthChars() : "").append(',');
+            sb.append(l.getCompile() != null && l.getCompile().getSuccess() != null ? l.getCompile().getSuccess() : "").append(',');
+            sb.append(l.getCompile() != null ? esc(l.getCompile().getErrorType()) : "").append(',');
+            sb.append(l.getGeneration() != null && l.getGeneration().getLatencyMs() != null ? l.getGeneration().getLatencyMs() : "").append(',');
+            sb.append(l.getGeneration() != null && l.getGeneration().getTokenInput() != null ? l.getGeneration().getTokenInput() : "").append(',');
+            sb.append(l.getGeneration() != null && l.getGeneration().getTokenOutput() != null ? l.getGeneration().getTokenOutput() : "").append(',');
+            sb.append(l.getGeneration() != null && l.getGeneration().getCodeLengthLines() != null ? l.getGeneration().getCodeLengthLines() : "").append(',');
+            sb.append(esc(l.getSourceType())).append('\n');
+        }
+        return sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    /** 导出为 JSON 字节流，最多 limit 条（0 = 不限） */
+    public byte[] exportJson(int limit) {
+        List<GenerationLog> logs = fetchForExport(limit);
+        StringBuilder sb = new StringBuilder("[\n");
+        DateTimeFormatter fmt = EXPORT_FMT;
+        for (int i = 0; i < logs.size(); i++) {
+            GenerationLog l = logs.get(i);
+            sb.append("  {");
+            sb.append("\"id\":").append(jsonStr(l.getId())).append(',');
+            sb.append("\"timestamp\":").append(l.getTimestamp() != null ? jsonStr(l.getTimestamp().format(fmt)) : "null").append(',');
+            sb.append("\"domain\":").append(l.getPrompt() != null ? jsonStr(l.getPrompt().getDomain()) : "null").append(',');
+            sb.append("\"complexity\":").append(l.getPrompt() != null && l.getPrompt().getComplexity() != null ? l.getPrompt().getComplexity() : "null").append(',');
+            sb.append("\"clarityScore\":").append(l.getPrompt() != null && l.getPrompt().getClarityScore() != null ? l.getPrompt().getClarityScore() : "null").append(',');
+            sb.append("\"compileSuccess\":").append(l.getCompile() != null && l.getCompile().getSuccess() != null ? l.getCompile().getSuccess() : "null").append(',');
+            sb.append("\"errorType\":").append(l.getCompile() != null ? jsonStr(l.getCompile().getErrorType()) : "null").append(',');
+            sb.append("\"latencyMs\":").append(l.getGeneration() != null && l.getGeneration().getLatencyMs() != null ? l.getGeneration().getLatencyMs() : "null").append(',');
+            sb.append("\"tokenOutput\":").append(l.getGeneration() != null && l.getGeneration().getTokenOutput() != null ? l.getGeneration().getTokenOutput() : "null").append(',');
+            sb.append("\"sourceType\":").append(jsonStr(l.getSourceType()));
+            sb.append('}');
+            if (i < logs.size() - 1) sb.append(',');
+            sb.append('\n');
+        }
+        sb.append(']');
+        return sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    private List<GenerationLog> fetchForExport(int limit) {
+        Query q = new Query().with(Sort.by(Sort.Direction.DESC, "timestamp"));
+        if (limit > 0) q.limit(limit);
+        return mongoTemplate.find(q, GenerationLog.class);
+    }
+
+    private String esc(String s) {
+        if (s == null) return "";
+        if (s.contains(",") || s.contains("\"") || s.contains("\n")) {
+            return "\"" + s.replace("\"", "\"\"") + "\"";
+        }
+        return s;
+    }
+
+    private String jsonStr(String s) {
+        if (s == null) return "null";
+        return "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
     }
 }

@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(grep -n \"<!-- Toast\\\\|</div>\\\\s*$\\\\|^</template>\" D:/bishe/springboot/frontend/src/views/SystemTest.vue)",
+      "Read(//c/Users/1/.claude/skills/lunwen-skill/**)",
+      "Bash(python tools/analyze_docx.py \"/d/bishe/springboot/shili/浙江水利水电学院毕业设计（论文）撰写规范-2026.docx\")",
+      "Bash(python -c ' *)"
+    ]
+  }
+}

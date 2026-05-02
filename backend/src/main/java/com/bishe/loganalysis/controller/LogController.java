@@ -8,11 +8,15 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.bson.Document;
 import org.springframework.data.domain.Page;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Map;
 
@@ -37,65 +41,92 @@ public class LogController {
         return ResponseEntity.ok(logService.getOverallStatistics());
     }
     
+    private static final DateTimeFormatter DT_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+
+    private LocalDateTime parseDate(String s) {
+        if (s == null || s.isBlank()) return null;
+        try { return LocalDateTime.parse(s, DT_FMT); } catch (Exception e) { return null; }
+    }
+
     // 按领域统计成功率
     @GetMapping("/statistics/domain")
-    public ResponseEntity<List<Document>> getSuccessRateByDomain() {
-        return ResponseEntity.ok(logService.getSuccessRateByDomain());
+    public ResponseEntity<List<Document>> getSuccessRateByDomain(
+            @RequestParam(required = false) String startDate,
+            @RequestParam(required = false) String endDate) {
+        return ResponseEntity.ok(logService.getSuccessRateByDomain(parseDate(startDate), parseDate(endDate)));
     }
-    
+
     // 按复杂度统计
     @GetMapping("/statistics/complexity")
-    public ResponseEntity<List<Document>> getStatsByComplexity() {
-        return ResponseEntity.ok(logService.getStatsByComplexity());
+    public ResponseEntity<List<Document>> getStatsByComplexity(
+            @RequestParam(required = false) String startDate,
+            @RequestParam(required = false) String endDate) {
+        return ResponseEntity.ok(logService.getStatsByComplexity(parseDate(startDate), parseDate(endDate)));
     }
-    
+
     // 高频错误统计
     @GetMapping("/statistics/errors")
-    public ResponseEntity<List<Document>> getErrorDistribution() {
-        return ResponseEntity.ok(logService.getErrorDistribution());
+    public ResponseEntity<List<Document>> getErrorDistribution(
+            @RequestParam(required = false) String startDate,
+            @RequestParam(required = false) String endDate) {
+        return ResponseEntity.ok(logService.getErrorDistribution(parseDate(startDate), parseDate(endDate)));
     }
-    
+
     // 清晰度与成功率关系
     @GetMapping("/statistics/clarity")
-    public ResponseEntity<List<Document>> getClarityVsSuccess() {
-        return ResponseEntity.ok(logService.getClarityVsSuccess());
+    public ResponseEntity<List<Document>> getClarityVsSuccess(
+            @RequestParam(required = false) String startDate,
+            @RequestParam(required = false) String endDate) {
+        return ResponseEntity.ok(logService.getClarityVsSuccess(parseDate(startDate), parseDate(endDate)));
     }
-    
+
     // Token消耗分布
     @GetMapping("/statistics/token")
-    public ResponseEntity<List<Document>> getTokenDistribution() {
-        return ResponseEntity.ok(logService.getTokenDistribution());
+    public ResponseEntity<List<Document>> getTokenDistribution(
+            @RequestParam(required = false) String startDate,
+            @RequestParam(required = false) String endDate) {
+        return ResponseEntity.ok(logService.getTokenDistribution(parseDate(startDate), parseDate(endDate)));
     }
-    
+
     // 代码长度与失败率分析
     @GetMapping("/statistics/codelength")
-    public ResponseEntity<List<Document>> getCodeLengthVsFailure() {
-        return ResponseEntity.ok(logService.getCodeLengthVsFailure());
+    public ResponseEntity<List<Document>> getCodeLengthVsFailure(
+            @RequestParam(required = false) String startDate,
+            @RequestParam(required = false) String endDate) {
+        return ResponseEntity.ok(logService.getCodeLengthVsFailure(parseDate(startDate), parseDate(endDate)));
     }
-    
+
     // 耗时分布分析
     @GetMapping("/statistics/latency")
-    public ResponseEntity<List<Document>> getLatencyDistribution() {
-        return ResponseEntity.ok(logService.getLatencyDistribution());
+    public ResponseEntity<List<Document>> getLatencyDistribution(
+            @RequestParam(required = false) String startDate,
+            @RequestParam(required = false) String endDate) {
+        return ResponseEntity.ok(logService.getLatencyDistribution(parseDate(startDate), parseDate(endDate)));
     }
-    
+
     // 领域-复杂度矩阵
     @GetMapping("/statistics/matrix")
-    public ResponseEntity<List<Document>> getDomainComplexityMatrix() {
-        return ResponseEntity.ok(logService.getDomainComplexityMatrix());
+    public ResponseEntity<List<Document>> getDomainComplexityMatrix(
+            @RequestParam(required = false) String startDate,
+            @RequestParam(required = false) String endDate) {
+        return ResponseEntity.ok(logService.getDomainComplexityMatrix(parseDate(startDate), parseDate(endDate)));
     }
-    
+
     // 时间序列分析
     @GetMapping("/statistics/timeseries")
     public ResponseEntity<List<Document>> getTimeSeries(
-            @RequestParam(defaultValue = "day") String interval) {
-        return ResponseEntity.ok(logService.getTimeSeries(interval));
+            @RequestParam(defaultValue = "day") String interval,
+            @RequestParam(required = false) String startDate,
+            @RequestParam(required = false) String endDate) {
+        return ResponseEntity.ok(logService.getTimeSeries(interval, parseDate(startDate), parseDate(endDate)));
     }
-    
+
     // 按数据来源统计
     @GetMapping("/statistics/source")
-    public ResponseEntity<List<Document>> getStatsBySourceType() {
-        return ResponseEntity.ok(logService.getStatsBySourceType());
+    public ResponseEntity<List<Document>> getStatsBySourceType(
+            @RequestParam(required = false) String startDate,
+            @RequestParam(required = false) String endDate) {
+        return ResponseEntity.ok(logService.getStatsBySourceType(parseDate(startDate), parseDate(endDate)));
     }
     
     // 获取异常日志
@@ -162,11 +193,22 @@ public class LogController {
         return ResponseEntity.ok(Map.of("deleted", count));
     }
     
-    // 导出CSV
     @GetMapping("/export/csv")
-    public ResponseEntity<byte[]> exportCsv(@RequestBody(required = false) LogQueryRequest request) {
-        // TODO: 实现CSV导出
-        return ResponseEntity.ok(new byte[0]);
+    public ResponseEntity<byte[]> exportCsv(@RequestParam(defaultValue = "0") int limit) {
+        byte[] data = logService.exportCsv(limit);
+        return ResponseEntity.ok()
+            .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"logs.csv\"")
+            .contentType(MediaType.parseMediaType("text/csv;charset=UTF-8"))
+            .body(data);
+    }
+
+    @GetMapping("/export/json")
+    public ResponseEntity<byte[]> exportJson(@RequestParam(defaultValue = "0") int limit) {
+        byte[] data = logService.exportJson(limit);
+        return ResponseEntity.ok()
+            .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"logs.json\"")
+            .contentType(MediaType.APPLICATION_JSON)
+            .body(data);
     }
 
     // 标记为种子数据

@@ -1,5 +1,21 @@
 <template>
   <div class="dashboard">
+    <!-- 时间范围筛选 -->
+    <div class="card mb-4">
+      <div class="card-body py-2">
+        <div class="d-flex align-items-center gap-3 flex-wrap">
+          <span class="fw-semibold text-muted small">时间范围</span>
+          <div class="d-flex align-items-center gap-2">
+            <input type="datetime-local" class="form-control form-control-sm" style="width:190px" v-model="filterStore.startDate" />
+            <span class="text-muted">—</span>
+            <input type="datetime-local" class="form-control form-control-sm" style="width:190px" v-model="filterStore.endDate" />
+          </div>
+          <button class="btn btn-primary btn-sm" @click="loadData">筛选</button>
+          <button class="btn btn-outline-secondary btn-sm" @click="filterStore.clearFilter(); loadData()">清除</button>
+        </div>
+      </div>
+    </div>
+
     <!-- 统计卡片 -->
     <div class="row g-4 mb-4">
       <div class="col-md-3">
@@ -9,6 +25,10 @@
           </div>
           <div class="stat-value">{{ stats.totalLogs?.toLocaleString() || 0 }}</div>
           <div class="stat-label">总日志数</div>
+          <div class="stat-subtext mt-1" style="font-size: 0.75rem; color: #6c757d;">
+            <span v-if="stats.apiCount > 0" class="text-primary fw-bold me-2"><i class="bi bi-cloud-check"></i> API真实: {{ stats.apiCount }}</span>
+            <span v-if="stats.simCount > 0" class="text-secondary fw-bold"><i class="bi bi-cpu"></i> 模拟: {{ stats.simCount }}</span>
+          </div>
         </div>
       </div>
       <div class="col-md-3">
@@ -123,8 +143,8 @@
                 <div class="d-flex justify-content-between align-items-start">
                   <div>
                     <span class="badge bg-secondary me-2">{{ formatDate(log.timestamp) }}</span>
-                    <span class="badge" :class="log.isSeed ? 'bg-primary' : 'bg-info'">
-                      {{ log.isSeed ? 'SEED (真实)' : 'SIM (模拟)' }}
+                    <span class="badge" :class="log.sourceType === 'api' ? 'bg-primary' : (log.isSeed ? 'bg-success' : 'bg-info')">
+                      {{ log.sourceType === 'api' ? (log.model?.name || 'API生成') : (log.isSeed ? 'SEED (真实)' : 'SIM (模拟)') }}
                     </span>
                     <p class="mt-2 mb-0 text-truncate" style="max-width: 800px;">{{ log.prompt?.text }}</p>
                   </div>
@@ -148,8 +168,9 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, onMounted, onUnmounted, nextTick } from 'vue'
 import * as echarts from 'echarts'
+import { useFilterStore } from '../stores/filterStore'
 import axios from 'axios'
 
 // 数据
@@ -161,6 +182,9 @@ const timeseriesData = ref([])
 const matrixData = ref([])
 const recentLogs = ref([])
 const refreshInterval = ref(null)
+
+// 全局筛选条件 (跨页面持久化)
+const filterStore = useFilterStore()
 
 // 图表引用
 const domainChart = ref(null)
@@ -174,14 +198,15 @@ let charts = {}
 
 // 加载数据
 async function loadData() {
+  const params = filterStore.buildDateParams()
   try {
     const [statsRes, domainRes, complexityRes, errorRes, timeseriesRes, matrixRes] = await Promise.all([
       axios.get('/api/logs/statistics/overall'),
-      axios.get('/api/logs/statistics/domain'),
-      axios.get('/api/logs/statistics/complexity'),
-      axios.get('/api/logs/statistics/errors'),
-      axios.get('/api/logs/statistics/timeseries?interval=day'),
-      axios.get('/api/logs/statistics/matrix')
+      axios.get('/api/logs/statistics/domain', { params }),
+      axios.get('/api/logs/statistics/complexity', { params }),
+      axios.get('/api/logs/statistics/errors', { params }),
+      axios.get('/api/logs/statistics/timeseries', { params: { interval: 'day', ...params } }),
+      axios.get('/api/logs/statistics/matrix', { params })
     ])
     
     stats.value = statsRes.data
@@ -195,6 +220,7 @@ async function loadData() {
     const recentRes = await axios.post('/api/logs/query', { page: 0, size: 5, sortBy: 'timestamp', sortOrder: 'desc' })
     recentLogs.value = recentRes.data.content
 
+    await nextTick()
     renderCharts()
   } catch (error) {
     console.error('加载数据失败:', error)

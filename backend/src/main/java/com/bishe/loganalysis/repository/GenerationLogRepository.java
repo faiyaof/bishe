@@ -26,4 +26,6 @@ public interface GenerationLogRepository extends MongoRepository<GenerationLog, 
     long countByPromptDomain(String domain);
 
     long countByIsSeed(Boolean isSeed);
+    
+    long countBySourceType(String sourceType);
 }

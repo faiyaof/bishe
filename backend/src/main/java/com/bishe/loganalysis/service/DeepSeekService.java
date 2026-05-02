@@ -2,8 +2,8 @@ package com.bishe.loganalysis.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.*;
 import org.springframework.stereotype.Service;
@@ -11,12 +11,11 @@ import org.springframework.web.client.RestTemplate;
 
 import java.util.*;
 
-@Slf4j
 @Service
-@RequiredArgsConstructor
 public class DeepSeekService {
+    private static final Logger log = LoggerFactory.getLogger(DeepSeekService.class);
 
-    @Value("${deepseek.api.key:sk-8f389a7efa9b4a3f84d247aa48519ac5}")
+    @Value("${deepseek.api.key:}")
     private String apiKey;
 
     @Value("${deepseek.api.url:https://api.deepseek.com/v1/chat/completions}")
@@ -25,6 +24,10 @@ public class DeepSeekService {
     private final LogAsyncWriter logAsyncWriter;
     private final RestTemplate restTemplate = new RestTemplate();
     private final ObjectMapper objectMapper = new ObjectMapper();
+
+    public DeepSeekService(LogAsyncWriter logAsyncWriter) {
+        this.logAsyncWriter = logAsyncWriter;
+    }
 
     /**
      * 智能分析日志数据
@@ -224,6 +227,21 @@ public class DeepSeekService {
         String errorMessage = null;
 
         try {
+            if (apiKey == null || apiKey.isBlank()) {
+                result.put("success", false);
+                result.put("error", "DeepSeek API key未配置");
+                result.put("message", "DeepSeek API key未配置");
+                result.put("content", "DeepSeek API key未配置");
+                result.put("promptTokens", 0);
+                result.put("completionTokens", 0);
+                result.put("totalTokens", 0);
+                result.put("duration", System.currentTimeMillis() - startTime);
+                if (logInternal) {
+                    log.warn("DeepSeek API key未配置，跳过外部调用");
+                }
+                return result;
+            }
+
             // 构建请求体
             Map<String, Object> requestBody = new HashMap<>();
             requestBody.put("model", "deepseek-chat");
@@ -350,8 +368,9 @@ public class DeepSeekService {
         try {
             // 健康检查请求使用“静默模式”，不记录审计日志
             Map<String, Object> testResponse = callDeepSeekApi("请回复'连接成功'", false);
-            result.put("connected", Boolean.TRUE.equals(testResponse.get("success")));
-            result.put("message", testResponse.get("success") != null ? "API连接正常" : "API连接失败");
+            boolean connected = Boolean.TRUE.equals(testResponse.get("success"));
+            result.put("connected", connected);
+            result.put("message", connected ? "API连接正常" : "API连接失败");
             result.put("details", testResponse);
         } catch (Exception e) {
             result.put("connected", false);

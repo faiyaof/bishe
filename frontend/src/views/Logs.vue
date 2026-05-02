@@ -4,10 +4,21 @@
     <div class="card mb-4">
       <div class="card-header d-flex justify-content-between align-items-center">
         <h5 class="card-title">日志查询</h5>
-        <div v-if="isAdmin && selectedIds.length > 0">
-          <button class="btn btn-danger btn-sm" @click="deleteSelected">
-            <i class="bi bi-trash"></i> 删除选中 ({{ selectedIds.length }})
-          </button>
+        <div class="d-flex gap-2 align-items-center">
+          <div class="dropdown">
+            <button class="btn btn-outline-success btn-sm dropdown-toggle" data-bs-toggle="dropdown">
+              <i class="bi bi-download"></i> 导出
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end">
+              <li><a class="dropdown-item" href="#" @click.prevent="exportData('csv')"><i class="bi bi-filetype-csv me-2"></i>导出 CSV</a></li>
+              <li><a class="dropdown-item" href="#" @click.prevent="exportData('json')"><i class="bi bi-filetype-json me-2"></i>导出 JSON</a></li>
+            </ul>
+          </div>
+          <div v-if="isAdmin && selectedIds.length > 0">
+            <button class="btn btn-danger btn-sm" @click="deleteSelected">
+              <i class="bi bi-trash"></i> 删除选中 ({{ selectedIds.length }})
+            </button>
+          </div>
         </div>
       </div>
       <div class="card-body">
@@ -391,7 +402,7 @@ async function deleteLog(log) {
 async function deleteSelected() {
   if (selectedIds.value.length === 0) return
   if (!confirm(`确定要删除选中的 ${selectedIds.value.length} 条日志吗？`)) return
-  
+
   try {
     await axios.delete('/api/logs/delete', { data: selectedIds.value })
     alert('删除成功')
@@ -400,5 +411,15 @@ async function deleteSelected() {
     console.error('删除失败:', error)
     alert('删除失败：' + (error.response?.data?.message || error.message))
   }
+}
+
+function exportData(format) {
+  const url = `/api/logs/export/${format}`
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `logs.${format}`
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
 }
 </script>

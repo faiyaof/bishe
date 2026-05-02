@@ -1,5 +1,7 @@
 package com.bishe.loganalysis.controller;
 
+import com.bishe.loganalysis.entity.TestRecord;
+import com.bishe.loganalysis.repository.TestRecordRepository;
 import com.bishe.loganalysis.service.AccuracyValidationService;
 import com.bishe.loganalysis.service.DeepSeekService;
 import com.bishe.loganalysis.service.PerformanceTestService;
@@ -8,8 +10,10 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 @Slf4j
 @RestController
@@ -21,26 +25,35 @@ public class TestController {
     private final PerformanceTestService performanceTestService;
     private final AccuracyValidationService accuracyValidationService;
     private final DeepSeekService deepSeekService;
+    private final TestRecordRepository testRecordRepository;
 
     // ==================== 性能测试接口 ====================
 
     /**
-     * 生成模拟日志
+     * 生成模拟日志（异步，立即返回，通过 /generate-status 轮询进度）
      */
     @PostMapping("/generate-logs")
     public ResponseEntity<Map<String, Object>> generateLogs(@RequestBody Map<String, Object> request) {
         int count = request.get("count") != null ?
             Integer.parseInt(request.get("count").toString()) : 100;
-        
+
         if (count < 1 || count > 10000) {
             return ResponseEntity.badRequest().body(Map.of(
                 "success", false,
                 "message", "日志数量必须在1-10000之间"
             ));
         }
-        
+
         Map<String, Object> result = performanceTestService.generateAndSaveLogs(count);
         return ResponseEntity.ok(result);
+    }
+
+    /**
+     * 查询模拟日志生成进度
+     */
+    @GetMapping("/generate-status")
+    public ResponseEntity<Map<String, Object>> getGenerateStatus() {
+        return ResponseEntity.ok(performanceTestService.getGenerateStatus());
     }
 
     /**
@@ -259,5 +272,36 @@ public class TestController {
         result.put("timestamp", new java.util.Date());
 
         return ResponseEntity.ok(result);
+    }
+
+    // ==================== 测试记录持久化 ====================
+
+    /** 保存一次测试结果 */
+    @PostMapping("/records/save")
+    public ResponseEntity<Map<String, Object>> saveTestRecord(@RequestBody Map<String, Object> body) {
+        String testName = body.getOrDefault("testName", "未命名测试").toString();
+        @SuppressWarnings("unchecked")
+        Map<String, Object> result = (Map<String, Object>) body.get("result");
+        TestRecord record = TestRecord.builder()
+            .id(UUID.randomUUID().toString())
+            .testName(testName)
+            .createdAt(LocalDateTime.now())
+            .result(result)
+            .build();
+        testRecordRepository.save(record);
+        return ResponseEntity.ok(Map.of("success", true, "id", record.getId()));
+    }
+
+    /** 查询最近20条测试记录 */
+    @GetMapping("/records")
+    public ResponseEntity<List<TestRecord>> getTestRecords() {
+        return ResponseEntity.ok(testRecordRepository.findTop20ByOrderByCreatedAtDesc());
+    }
+
+    /** 删除单条记录 */
+    @DeleteMapping("/records/{id}")
+    public ResponseEntity<Map<String, Object>> deleteTestRecord(@PathVariable String id) {
+        testRecordRepository.deleteById(id);
+        return ResponseEntity.ok(Map.of("success", true));
     }
 }

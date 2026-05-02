@@ -201,9 +201,7 @@ async function loadUsers() {
       return
     }
     const user = JSON.parse(userStr)
-    const res = await axios.get('/api/users/list', {
-      headers: { 'X-Username': user.username }
-    })
+    const res = await axios.get('/api/users/list')
     users.value = res.data
   } catch (error) {
     console.error('加载用户列表失败:', error)
@@ -218,9 +216,7 @@ async function loadInvitationCodes() {
       return
     }
     const user = JSON.parse(userStr)
-    const res = await axios.get('/api/invitation/list', {
-      headers: { 'X-Username': user.username }
-    })
+    const res = await axios.get('/api/invitation/list')
     invitationCodes.value = res.data
   } catch (error) {
     console.error('加载邀请码列表失败:', error)
@@ -232,9 +228,7 @@ async function toggleRole(user) {
   try {
     const userStr = localStorage.getItem('user')
     const currentUserObj = JSON.parse(userStr)
-    await axios.put(`/api/users/${user.id}/role`, { role: newRole }, {
-      headers: { 'X-Username': currentUserObj.username }
-    })
+    await axios.put(`/api/users/${user.id}/role`, { role: newRole })
     user.role = newRole
     alert('角色更新成功')
   } catch (error) {
@@ -251,9 +245,7 @@ async function deleteUser(user) {
   try {
     const userStr = localStorage.getItem('user')
     const currentUserObj = JSON.parse(userStr)
-    await axios.delete(`/api/users/${user.id}`, {
-      headers: { 'X-Username': currentUserObj.username }
-    })
+    await axios.delete(`/api/users/${user.id}`)
     users.value = users.value.filter(u => u.id !== user.id)
     alert('用户删除成功')
   } catch (error) {
@@ -271,8 +263,6 @@ async function generateCode() {
       createdBy: user.username,
       maxUses: newCode.value.maxUses,
       expireDays: newCode.value.expireDays
-    }, {
-      headers: { 'X-Username': user.username }
     })
     
     if (res.data.success) {
@@ -294,9 +284,7 @@ async function disableCode(code) {
   try {
     const userStr = localStorage.getItem('user')
     const user = JSON.parse(userStr)
-    await axios.put(`/api/invitation/${code.id}/disable`, {}, {
-      headers: { 'X-Username': user.username }
-    })
+    await axios.put(`/api/invitation/${code.id}/disable`, {})
     code.enabled = false
     alert('邀请码已禁用')
   } catch (error) {
@@ -309,9 +297,7 @@ async function enableCode(code) {
   try {
     const userStr = localStorage.getItem('user')
     const user = JSON.parse(userStr)
-    await axios.put(`/api/invitation/${code.id}/enable`, {}, {
-      headers: { 'X-Username': user.username }
-    })
+    await axios.put(`/api/invitation/${code.id}/enable`, {})
     code.enabled = true
     alert('邀请码已启用')
   } catch (error) {
@@ -326,9 +312,7 @@ async function deleteCode(code) {
   try {
     const userStr = localStorage.getItem('user')
     const user = JSON.parse(userStr)
-    await axios.delete(`/api/invitation/${code.id}`, {
-      headers: { 'X-Username': user.username }
-    })
+    await axios.delete(`/api/invitation/${code.id}`)
     invitationCodes.value = invitationCodes.value.filter(c => c.id !== code.id)
     alert('邀请码已删除')
   } catch (error) {
